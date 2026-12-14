@@ -5,6 +5,10 @@
  * Cada llamada viaja con el JWT del usuario que opera el WMS, así que los
  * permisos (rol, módulo `logistics`, organización, sucursal) los decide
  * Atlas ONE igual que en su propia app.
+ *
+ * Solo se usan rutas que el rol BODEGUERO tiene abiertas
+ * (atlas-one/app/core/security/rol_confinado.py): `/api/auth`,
+ * `/api/users/me` y `/api/bodegas`. Cualquier otra le responde 403.
  */
 
 export class AtlasError extends Error {
@@ -44,10 +48,15 @@ export interface AtlasSucursal {
   vende: boolean;
 }
 
-export interface AtlasVariante {
-  id: string;
+/** Renglón de `GET /bodegas/existencias` (sin costos ni precios). */
+export interface AtlasExistencia {
+  variant_id: string;
+  nombre: string;
   sku: string | null;
-  product_name: string;
+  barcode: string | null;
+  talla: string | null;
+  color: string | null;
+  existencia: string;
 }
 
 export interface AtlasMovimiento {
@@ -121,8 +130,15 @@ export class AtlasClient {
     return this.pedir<AtlasSucursal[]>('/bodegas/ubicaciones', { sesion: s });
   }
 
-  buscarVariantes(s: Sesion, q: string) {
-    return this.pedir<AtlasVariante[]>(`/products/variants/search?q=${encodeURIComponent(q)}`, { sesion: s });
+  /**
+   * Busca en todo el catálogo de la organización (`todas=true`, también lo que
+   * nunca ha tenido existencia en la sucursal) por nombre, SKU o código de
+   * barras exacto. Es el buscador de Bodega: el de `/products` le está
+   * cerrado al bodeguero.
+   */
+  buscarEnCatalogo(s: Sesion, branchId: number, q: string, limit = 20) {
+    const p = new URLSearchParams({ branch_id: String(branchId), q, todas: 'true', limit: String(limit) });
+    return this.pedir<{ total: number; items: AtlasExistencia[] }>(`/bodegas/existencias?${p}`, { sesion: s });
   }
 
   crearEntrada(s: Sesion, e: EntradaProveedor) {

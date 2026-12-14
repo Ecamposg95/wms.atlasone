@@ -54,7 +54,9 @@ describe('sesión', () => {
     expect(r.status).toBe(200);
     expect(r.body.access_token).toBe('tok-bodega');
     expect(r.body.organization.id).toBe(1);
-    expect((await api('POST', '/auth/login', { username: 'bodega', pin: '0000' }, {})).status).toBe(401);
+    const malo = await api('POST', '/auth/login', { username: 'bodega', pin: '0000' }, {});
+    expect(malo.status).toBe(401);
+    expect(malo.body.detail).toBe('Usuario o PIN incorrecto.');
   });
 
   it('sin token responde 401; un rol sin bodega, 403', async () => {
@@ -70,9 +72,13 @@ describe('sesión', () => {
     expect((await api('GET', '/ubicaciones?branch_id=11')).status).toBe(404);
   });
 
-  it('el catálogo se busca en Atlas ONE', async () => {
-    const r = await api('GET', '/catalogo?q=cam');
-    expect(r.body).toEqual([{ variant_id: 'v-camisa', sku: 'CAM-001', nombre: 'Camisa lino' }]);
+  it('el catálogo se busca en Atlas ONE con rutas que el bodeguero tiene abiertas', async () => {
+    const r = await api('GET', '/catalogo?branch_id=10&q=cam');
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual([{ variant_id: 'v-camisa', sku: 'CAM-001', barcode: '7501000000011', nombre: 'Camisa lino', existencia: 0 }]);
+    // Código de barras exacto (lector).
+    expect((await api('GET', '/catalogo?branch_id=10&q=7501000000011')).body).toHaveLength(1);
+    expect((await api('GET', '/catalogo?branch_id=11&q=cam')).status).toBe(404);
   });
 });
 

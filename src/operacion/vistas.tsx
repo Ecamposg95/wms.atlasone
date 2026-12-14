@@ -95,7 +95,7 @@ export function Recepcion({ sucursal }: { sucursal: Sucursal }) {
           </label>
         </div>
 
-        <AgregarLinea ubicaciones={ubic.data ?? []} onAgregar={(l) => setLineas((xs) => [...xs, l])} />
+        <AgregarLinea branchId={sucursal.id} ubicaciones={ubic.data ?? []} onAgregar={(l) => setLineas((xs) => [...xs, l])} />
 
         {lineas.length > 0 && (
           <div className="scroll">
@@ -177,7 +177,7 @@ function Reintentar({ r, onListo }: { r: Rec; onListo: (r: Rec) => void }) {
   );
 }
 
-function AgregarLinea({ ubicaciones, onAgregar }: { ubicaciones: Ubicacion[]; onAgregar: (l: LineaRecepcion) => void }) {
+function AgregarLinea({ branchId, ubicaciones, onAgregar }: { branchId: number; ubicaciones: Ubicacion[]; onAgregar: (l: LineaRecepcion) => void }) {
   const [q, setQ] = useState('');
   const [opciones, setOpciones] = useState<Variante[]>([]);
   const [variante, setVariante] = useState<Variante | null>(null);
@@ -189,9 +189,9 @@ function AgregarLinea({ ubicaciones, onAgregar }: { ubicaciones: Ubicacion[]; on
 
   useEffect(() => {
     if (variante || q.trim().length < 2) return setOpciones([]);
-    const t = setTimeout(() => api.catalogo(q).then(setOpciones, (e: Error) => setError(e.message)), 250);
+    const t = setTimeout(() => api.catalogo(branchId, q.trim()).then(setOpciones, (e: Error) => setError(e.message)), 250);
     return () => clearTimeout(t);
-  }, [q, variante]);
+  }, [q, variante, branchId]);
 
   const elegir = (v: Variante) => {
     setVariante(v);
@@ -246,7 +246,7 @@ function AgregarLinea({ ubicaciones, onAgregar }: { ubicaciones: Ubicacion[]; on
             {opciones.map((v) => (
               <li key={v.variant_id}>
                 <button type="button" onClick={() => elegir(v)}>
-                  {v.nombre} <span className="mono muted">{v.sku}</span>
+                  {v.nombre} <span className="mono muted">{v.sku}</span> <span className="muted">· hay {num(v.existencia)}</span>
                 </button>
               </li>
             ))}

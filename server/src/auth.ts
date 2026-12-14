@@ -56,7 +56,7 @@ export function exigirSucursal(ctx: Contexto, branchId: number): AtlasSucursal {
   return s;
 }
 
-export type StatusHttp = 400 | 403 | 404 | 409 | 422 | 502 | 503;
+export type StatusHttp = 400 | 401 | 403 | 404 | 409 | 422 | 502 | 503;
 
 export class HttpError extends Error {
   readonly status: StatusHttp;

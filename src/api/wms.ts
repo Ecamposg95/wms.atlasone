@@ -17,7 +17,9 @@ export interface Sesion {
 export interface Variante {
   variant_id: string;
   sku: string | null;
+  barcode: string | null;
   nombre: string;
+  existencia: number;
 }
 export interface Ubicacion {
   id: number;
@@ -120,7 +122,7 @@ export const api = {
   login: (username: string, pin: string) =>
     pedir<{ access_token: string; organization: { id: number; name: string } | null }>('POST', '/auth/login', { username, pin }),
   sesion: () => pedir<Sesion>('GET', '/sesion'),
-  catalogo: (q: string) => pedir<Variante[]>('GET', `/catalogo${qs({ q })}`),
+  catalogo: (branch_id: number, q: string) => pedir<Variante[]>('GET', `/catalogo${qs({ branch_id, q })}`),
   ubicaciones: (branch_id: number, activas = false) => pedir<Ubicacion[]>('GET', `/ubicaciones${qs({ branch_id, activas: activas ? 1 : undefined })}`),
   crearUbicacion: (u: { branch_id: number; zona: string; rack?: string; nivel?: string; posicion?: string; tipo: string; codigo?: string }) =>
     pedir<Ubicacion>('POST', '/ubicaciones', u),

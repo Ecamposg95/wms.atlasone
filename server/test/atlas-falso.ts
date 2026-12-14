@@ -16,9 +16,11 @@ export function atlasFalso() {
     { id: 11, nombre: 'Bodega Norte', tipo: 'WAREHOUSE', vende: false },
   ];
   const variantes = [
-    { id: 'v-camisa', sku: 'CAM-001', product_name: 'Camisa lino' },
-    { id: 'v-pant', sku: 'PAN-002', product_name: 'Pantalón' },
+    { id: 'v-camisa', sku: 'CAM-001', barcode: '7501000000011', product_name: 'Camisa lino' },
+    { id: 'v-pant', sku: 'PAN-002', barcode: null, product_name: 'Pantalón' },
   ];
+  /** Igual que rol_confinado.py: el bodeguero solo alcanza estas rutas. */
+  const CONFINADO: Record<string, string[]> = { BODEGUERO: ['/api/bodegas', '/api/auth', '/api/users/me'] };
   const estado = {
     movimientos: [] as { id: number; folio: string; estado: string; branch_id: number; lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[]; notas?: string }[],
     existencia: new Map<string, number>(), // `${branch}:${variant}` → piezas
@@ -51,6 +53,9 @@ export function atlasFalso() {
     if (!u) return c.json({ detail: 'Could not validate credentials' }, 401);
     const org = c.req.header('X-Organization-ID');
     if (org && Number(org) !== u.org) return c.json({ detail: 'No perteneces a esa organización' }, 403);
+    const permitidas = CONFINADO[u.role];
+    if (permitidas && !permitidas.some((p) => c.req.path === p || c.req.path.startsWith(p + '/')))
+      return c.json({ detail: 'Tu usuario solo tiene acceso a Bodega.' }, 403);
     await next();
   });
 
@@ -73,6 +78,20 @@ export function atlasFalso() {
   bodegas.get('/ubicaciones', (c) => {
     const u = quien(c.req.header('Authorization'))!;
     return c.json(u.branch_id ? sucursales.filter((s) => s.id === u.branch_id) : sucursales);
+  });
+  bodegas.get('/existencias', (c) => {
+    const branch = Number(c.req.query('branch_id'));
+    const q = (c.req.query('q') ?? '').toLowerCase();
+    const todas = c.req.query('todas') === 'true';
+    const items = variantes
+      .filter((v) => !q || v.product_name.toLowerCase().includes(q) || v.sku.toLowerCase().includes(q) || v.barcode === q)
+      .map((v) => ({ v, hay: estado.existencia.get(`${branch}:${v.id}`) }))
+      .filter((x) => todas || x.hay !== undefined)
+      .map(({ v, hay }) => ({
+        variant_id: v.id, nombre: v.product_name, sku: v.sku, barcode: v.barcode, talla: null, color: null,
+        existencia: String(hay ?? 0), apartado: '0', disponible: String(hay ?? 0),
+      }));
+    return c.json({ total: items.length, items });
   });
   bodegas.post('/movimientos', async (c) => {
     const b = await c.req.json<{ tipo: string; branch_id: number; notas?: string; lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[] }>();

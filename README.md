@@ -21,12 +21,14 @@ Navegador ──/api──▶ API del WMS (server/) ──/api──▶ Atlas ON
 |---|---|---|
 | Usuarios, PIN, roles, módulos | Atlas ONE | `POST /api/auth/login`, `GET /api/users/me` |
 | Sucursales que puede operar | Atlas ONE | `GET /api/bodegas/ubicaciones` (exige rol de bodega y módulo `logistics`) |
-| Catálogo | Atlas ONE | `GET /api/products/variants/search` |
+| Catálogo | Atlas ONE | `GET /api/bodegas/existencias?todas=true` (nombre, SKU o código de barras) |
 | Existencia total por sucursal | Atlas ONE | Cada recepción crea una `ENTRADA_PROVEEDOR` y la aplica |
 | Ubicaciones (zona-rack-nivel-posición) | WMS | Propio |
 | Existencia por ubicación y su bitácora | WMS | Propio |
 
 **Recepción.** Se guarda primero en el WMS y luego se manda a Atlas ONE. Solo cuando Atlas ONE la aplicó se suman las piezas a las ubicaciones, así que las dos existencias no se separan si falla la red. Si algo falla, queda en `ERROR` y se reintenta sin duplicar: el folio de Atlas ONE se guarda en cuanto se crea, y la cabecera `Idempotency-Key` evita registrar dos veces el mismo envío. En Atlas ONE la entrada lleva la nota `WMS REC-000001`, que aparece en su kardex.
+
+**Solo rutas de Bodega.** El rol BODEGUERO de Atlas ONE está confinado a `/api/bodegas`, `/api/auth` y `/api/users/me` (`app/core/security/rol_confinado.py`); el WMS no usa ninguna otra, y el Atlas ONE falso de las pruebas aplica la misma regla.
 
 **Sesión.** Es la de Atlas ONE: mismo usuario y PIN. La API del WMS valida el token contra Atlas ONE en cada petición (con 60 s de caché), así que los permisos los decide el core.
 

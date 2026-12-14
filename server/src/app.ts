@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { AtlasError, type AtlasClient } from './atlas.ts';
-import { HttpError, autenticar, type Env } from './auth.ts';
+import { HttpError, autenticar, exigirSucursal, type Env } from './auth.ts';
 import type { Db } from './db.ts';
 import * as existencias from './existencias.ts';
 import * as recepciones from './recepciones.ts';
@@ -24,7 +24,14 @@ export function crearApp(db: Db, atlas: AtlasClient) {
   // ── Sesión: el login es el de Atlas ONE ──────────────────────────────────
   app.post('/auth/login', async (c) => {
     const { username, pin } = z.object({ username: z.string().trim().min(1), pin: z.string().min(1) }).parse(await cuerpo(c));
-    const r = await atlas.login(username, pin);
+    let r;
+    try {
+      r = await atlas.login(username, pin);
+    } catch (e) {
+      // Atlas ONE responde 401 con textos distintos según el caso; al usuario le basta uno.
+      if (e instanceof AtlasError && e.status === 401) throw new HttpError(401, 'Usuario o PIN incorrecto.');
+      throw e;
+    }
     return c.json({ access_token: r.access_token, user: r.user, organization: r.organization ?? null, branch: r.branch ?? null });
   });
 
@@ -37,10 +44,21 @@ export function crearApp(db: Db, atlas: AtlasClient) {
 
   // ── Catálogo: se busca en Atlas ONE, no se copia ─────────────────────────
   app.get('/catalogo', async (c) => {
+    const ctx = c.get('ctx');
+    const branchId = entero(c.req.query('branch_id'), 'branch_id');
+    exigirSucursal(ctx, branchId);
     const q = (c.req.query('q') ?? '').trim();
     if (q.length < 2) return c.json([]);
-    const r = await atlas.buscarVariantes(c.get('ctx').sesion, q);
-    return c.json(r.map((v) => ({ variant_id: v.id, sku: v.sku, nombre: v.product_name })));
+    const r = await atlas.buscarEnCatalogo(ctx.sesion, branchId, q);
+    return c.json(
+      r.items.map((v) => ({
+        variant_id: v.variant_id,
+        sku: v.sku,
+        barcode: v.barcode,
+        nombre: [v.nombre, v.talla, v.color].filter(Boolean).join(' · '),
+        existencia: Number(v.existencia),
+      })),
+    );
   });
 
   // ── Ubicaciones (propias del WMS) ────────────────────────────────────────
