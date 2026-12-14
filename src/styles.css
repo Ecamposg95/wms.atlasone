@@ -177,3 +177,8 @@ progress, meter { width: 120px; height: 8px; vertical-align: middle; accent-colo
   .nav-group { display: none; }
   main { padding: 16px 12px; }
 }
+
+/* Conciliación */
+tr.sub td { border-top: 0; padding-top: 0; }
+.linea .ancho { flex-basis: 100%; }
+.kpi small.note { font-size: 13px; }

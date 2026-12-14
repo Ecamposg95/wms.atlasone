@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AtlasError, type AtlasClient } from './atlas.ts';
 import { HttpError, exigirSucursal, nombreUsuario, type Contexto } from './auth.ts';
 import { aCentesimas, ahora, deCentesimas, enTransaccion, type Db } from './db.ts';
+import { moverExistencia } from './inventario.ts';
 
 /**
  * Recepción de mercancía.
@@ -234,25 +235,12 @@ function acomodar(db: Db, ctx: Contexto, rec: Recepcion) {
   const ts = ahora();
   const quien = nombreUsuario(ctx.usuario);
   enTransaccion(db, () => {
-    const upsert = db.prepare(
-      `INSERT INTO existencias_ubicacion (org_id, branch_id, ubicacion_id, variant_id, sku, nombre, cantidad_c, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (ubicacion_id, variant_id) DO UPDATE SET
-         cantidad_c = cantidad_c + excluded.cantidad_c, sku = excluded.sku, nombre = excluded.nombre, updated_at = excluded.updated_at
-       RETURNING cantidad_c`,
-    );
-    const bitacora = db.prepare(
-      `INSERT INTO movimientos_ubicacion
-         (org_id, branch_id, ubicacion_id, variant_id, tipo, cantidad_c, saldo_c, referencia_tipo, referencia_id, usuario, created_at)
-       VALUES (?, ?, ?, ?, 'ENTRADA', ?, ?, 'RECEPCION', ?, ?, ?)`,
-    );
-    for (const l of rec.lineas!) {
-      const c = aCentesimas(l.cantidad);
-      const saldo = (upsert.get(ctx.sesion.orgId, rec.branch_id, l.ubicacion_id, l.variant_id, l.sku, l.nombre, c, ts) as {
-        cantidad_c: number;
-      }).cantidad_c;
-      bitacora.run(ctx.sesion.orgId, rec.branch_id, l.ubicacion_id, l.variant_id, c, saldo, rec.id, quien, ts);
-    }
+    for (const l of rec.lineas!)
+      moverExistencia(db, {
+        org_id: ctx.sesion.orgId, branch_id: rec.branch_id, ubicacion_id: l.ubicacion_id, variant_id: l.variant_id,
+        sku: l.sku, nombre: l.nombre, cantidad_c: aCentesimas(l.cantidad),
+        tipo: 'ENTRADA', referencia_tipo: 'RECEPCION', referencia_id: rec.id, usuario: quien, ts,
+      });
     db.prepare(
       "UPDATE recepciones SET estado = 'APLICADA', aplicada_at = ?, error = NULL, sincronizando_desde = NULL WHERE id = ?",
     ).run(ts, rec.id);

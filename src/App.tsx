@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Icon } from './components/ui';
 import { useStore } from './domain/store';
 import { ConSesion, useSesion } from './operacion/sesion';
+import { Conciliacion } from './operacion/conciliacion';
 import { Existencias, Recepcion, Ubicaciones } from './operacion/vistas';
 import { CycleCounts, DigitalTwin, Exceptions, Fleet, Inventory, Overview, Rfid, SettingsView } from './views/views';
 
@@ -10,6 +11,7 @@ const OPERACION = [
   ['recepcion', 'Recepción', 'Recepción de mercancía'],
   ['ubicaciones', 'Ubicaciones', 'Ubicaciones'],
   ['existencias', 'Existencias', 'Existencias por ubicación'],
+  ['conciliacion', 'Conciliación', 'Conciliación con Atlas ONE'],
 ] as const;
 
 /** Concepto con datos ficticios (simulación en el navegador). */
@@ -50,6 +52,7 @@ export default function App() {
     recepcion: <ConSesion>{({ sucursal }) => <Recepcion key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     ubicaciones: <ConSesion>{({ sucursal }) => <Ubicaciones key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     existencias: <ConSesion>{({ sucursal }) => <Existencias key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
+    conciliacion: <ConSesion>{({ sucursal }) => <Conciliacion key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     overview: <Overview go={go} />,
     inventory: <Inventory />,
     counts: <CycleCounts />,

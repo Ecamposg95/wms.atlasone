@@ -43,7 +43,7 @@ npm install
 Desarrollo, en tres terminales. Usa `dev:atlas-falso` si no tienes Atlas ONE corriendo en `:8000`:
 
 ```bash
-npm run dev:atlas-falso   # Atlas ONE de prueba en :8000 (bodega / 1234)
+npm run dev:atlas-falso   # Atlas ONE de prueba en :8000 (bodega / 1234; ver server/dev/atlas-falso.ts)
 npm run dev:api           # API del WMS en :8787 (ATLAS_API_URL=http://localhost:8000)
 npm run dev               # frontend en :5173, /api → :8787
 ```
@@ -61,6 +61,10 @@ Variables: `ATLAS_API_URL` (por omisión `http://localhost:8000`), `PORT` (`8787
 - **Recepción**: proveedor, factura o remisión; cada renglón es un producto del catálogo de Atlas ONE, una cantidad y una ubicación. Al registrar suma en Atlas ONE y acomoda en el WMS. Historial con reintento.
 - **Ubicaciones**: alta de un bloque de racks completo (zona, racks, niveles, posiciones) o de una ubicación suelta (andén, piso). No se puede desactivar una ubicación con piezas.
 - **Existencias**: qué hay en cada ubicación, con búsqueda por ubicación, SKU o producto.
+- **Conciliación**: compara, producto por producto, la existencia de Atlas ONE en la sucursal contra la suma de sus ubicaciones en el WMS.
+  - **Sin ubicar** (Atlas ONE tiene más): inventario previo al WMS o entradas hechas directo en Atlas ONE. Se **acomoda** en una ubicación. Así se hace también la carga inicial, sin crear entradas en Atlas ONE.
+  - **De más** (el WMS tiene más): ventas, mermas o ajustes que Atlas ONE ya descontó. Se **da de baja** de la ubicación de donde salió.
+  - Los ajustes solo cambian el WMS y no pueden pasar de la diferencia vigente, recalculada contra Atlas ONE en el momento. Una recepción que no terminó de aplicarse bloquea conciliar sus productos hasta reintentarla, para no contarla dos veces. Cada ajuste guarda las dos existencias que vio y quién lo hizo.
 
 ## Demo (datos ficticios)
 
@@ -85,9 +89,8 @@ Variables: `ATLAS_API_URL` (por omisión `http://localhost:8000`), `PORT` (`8787
 
 ## Siguientes pasos
 
-1. **Conciliación**: comparar la suma por ubicación del WMS contra la existencia de Atlas ONE (`GET /api/bodegas/existencias`) y señalar diferencias, por ejemplo ventas que Atlas ONE descontó y el WMS no sabe de qué ubicación salieron.
-2. **Reacomodo** entre ubicaciones (solo WMS, no toca Atlas ONE).
-3. **Conteo cíclico por ubicación** con ajuste en Atlas ONE vía `/api/inventory/counts`.
-4. **Salidas y surtido**: tomar de ubicación y reflejarlo con los movimientos de Atlas ONE.
-5. **Postgres** en lugar de SQLite cuando haya más de un proceso.
-6. **Llave de servidor** (como `channel_keys` de Atlas ONE) para lectores RFID y procesos sin usuario.
+1. **Reacomodo** entre ubicaciones (solo WMS, no toca Atlas ONE).
+2. **Conteo cíclico por ubicación** con ajuste en Atlas ONE vía `/api/inventory/counts`.
+3. **Salidas y surtido**: tomar de ubicación y reflejarlo con los movimientos de Atlas ONE.
+4. **Postgres** en lugar de SQLite cuando haya más de un proceso.
+5. **Llave de servidor** (como `channel_keys` de Atlas ONE) para lectores RFID y procesos sin usuario.

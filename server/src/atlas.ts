@@ -141,6 +141,20 @@ export class AtlasClient {
     return this.pedir<{ total: number; items: AtlasExistencia[] }>(`/bodegas/existencias?${p}`, { sesion: s });
   }
 
+  /**
+   * Toda la existencia de la sucursal (lo que tiene renglón de existencia en
+   * Atlas ONE), recorriendo las páginas de 200.
+   */
+  async existenciasSucursal(s: Sesion, branchId: number): Promise<AtlasExistencia[]> {
+    const todo: AtlasExistencia[] = [];
+    for (let offset = 0; ; offset += 200) {
+      const p = new URLSearchParams({ branch_id: String(branchId), limit: '200', offset: String(offset) });
+      const r = await this.pedir<{ total: number; items: AtlasExistencia[] }>(`/bodegas/existencias?${p}`, { sesion: s });
+      todo.push(...r.items);
+      if (r.items.length === 0 || todo.length >= r.total) return todo;
+    }
+  }
+
   crearEntrada(s: Sesion, e: EntradaProveedor) {
     return this.json<AtlasMovimiento>('/bodegas/movimientos', s, 'POST', { tipo: 'ENTRADA_PROVEEDOR', ...e });
   }
