@@ -1,0 +1,26 @@
+# Producción en el VPS de IONOS, junto a atlas-one-prod.
+# Va en /srv/apps/wms-atlasone/docker-compose.yml; el código en ./src (ver docs/DEPLOY.md).
+services:
+  wms-atlasone:
+    build:
+      context: ./src
+      args:
+        WMS_VERSION: ${WMS_VERSION:-desconocida}
+    container_name: wms-atlasone
+    restart: unless-stopped
+    environment:
+      # Por la red interna de Docker: no sale a internet ni pasa por Caddy.
+      ATLAS_API_URL: http://atlas-one-prod:8000
+      # Atlas ONE solo acepta hosts de su lista (TrustedHostMiddleware); el
+      # interno no está. Ver server/src/transporte.ts.
+      ATLAS_HOST: app.atlasone.com.mx
+      WMS_RESPALDOS_CONSERVAR: "14"
+    volumes:
+      - ./datos:/data
+      - /srv/backups/wms:/respaldos
+    networks:
+      - edge
+
+networks:
+  edge:
+    external: true

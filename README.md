@@ -54,7 +54,22 @@ npm run build             # tipos (frontend y API) + frontend en dist/
 npm start                 # producción: un proceso sirve la API y dist/
 ```
 
-Variables: `ATLAS_API_URL` (por omisión `http://localhost:8000`), `PORT` (`8787`), `WMS_DB_PATH` (`data/wms.db`), `WMS_STATIC_DIR` (`dist`).
+| Variable | Por omisión | Para qué |
+|---|---|---|
+| `ATLAS_API_URL` | `http://localhost:8000` | Base de la API de Atlas ONE |
+| `ATLAS_HOST` | (vacío) | Host con el que se presenta a Atlas ONE cuando se le habla por una dirección interna (`app.atlasone.com.mx` en el VPS) |
+| `PORT` | `8787` | |
+| `WMS_DB_PATH` | `data/wms.db` | Base SQLite del WMS |
+| `WMS_STATIC_DIR` | `dist` | Frontend construido |
+| `WMS_RESPALDOS_DIR` | (vacío = sin respaldos) | Respaldo diario después de las 03:00 (México) |
+| `WMS_RESPALDOS_CONSERVAR` | `14` | Respaldos diarios que se guardan |
+| `VITE_MOSTRAR_DEMO` | (vacío) | Al construir: `1` deja la demo visible en producción |
+
+## Producción
+
+Una imagen Docker (`Dockerfile`) corre tipos y pruebas al construirse y sirve la API y las pantallas en un solo proceso. Se despliega junto a Atlas ONE en el VPS: alta, Caddy, DNS, actualización, respaldos y cómo volver atrás en [docs/DEPLOY.md](docs/DEPLOY.md).
+
+En un build de producción **la demo no aparece**: solo Recepción, Ubicaciones, Existencias y Conciliación.
 
 ## Operación (datos reales)
 
@@ -67,6 +82,8 @@ Variables: `ATLAS_API_URL` (por omisión `http://localhost:8000`), `PORT` (`8787
   - Los ajustes solo cambian el WMS y no pueden pasar de la diferencia vigente, recalculada contra Atlas ONE en el momento. Una recepción que no terminó de aplicarse bloquea conciliar sus productos hasta reintentarla, para no contarla dos veces. Cada ajuste guarda las dos existencias que vio y quién lo hizo.
 
 ## Demo (datos ficticios)
+
+Solo en desarrollo (o con `VITE_MOSTRAR_DEMO=1`).
 
 - **Overview**: indicadores calculados del inventario (exactitud, ubicaciones verificadas, excepciones abiertas), gemelo digital y eventos recientes.
 - **Digital twin**: vista isométrica por zona. Cada ubicación se puede seleccionar (clic o teclado) para ver su conteo, marcarla como verificada, levantar una discrepancia o enviar una unidad de flota. El filtro de nivel aísla N1–N4 para alcanzar las ubicaciones tapadas por los racks de enfrente.
