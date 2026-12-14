@@ -95,6 +95,25 @@ const MIGRACIONES: string[] = [
   );
   CREATE INDEX ix_mov_ubicacion ON movimientos_ubicacion (ubicacion_id, created_at);
   `,
+  // 2: conciliación contra Atlas ONE. Cada ajuste guarda las dos existencias
+  // que vio al hacerse, para poder explicarlo después.
+  `
+  CREATE TABLE ajustes_conciliacion (
+    id            INTEGER PRIMARY KEY,
+    org_id        INTEGER NOT NULL,
+    branch_id     INTEGER NOT NULL,
+    ubicacion_id  INTEGER NOT NULL REFERENCES ubicaciones(id),
+    variant_id    TEXT    NOT NULL,
+    tipo          TEXT    NOT NULL CHECK (tipo IN ('ACOMODO', 'BAJA')),
+    cantidad_c    INTEGER NOT NULL CHECK (cantidad_c > 0),
+    atlas_c       INTEGER NOT NULL,
+    wms_c         INTEGER NOT NULL,
+    nota          TEXT,
+    usuario       TEXT,
+    created_at    TEXT    NOT NULL
+  );
+  CREATE INDEX ix_ajustes_branch ON ajustes_conciliacion (org_id, branch_id, created_at);
+  `,
 ];
 
 export type Db = DatabaseSync;

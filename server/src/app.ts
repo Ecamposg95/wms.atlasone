@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AtlasError, type AtlasClient } from './atlas.ts';
 import { HttpError, autenticar, exigirSucursal, type Env } from './auth.ts';
 import type { Db } from './db.ts';
+import * as conciliacion from './conciliacion.ts';
 import * as existencias from './existencias.ts';
 import * as recepciones from './recepciones.ts';
 import * as ubicaciones from './ubicaciones.ts';
@@ -90,6 +91,20 @@ export function crearApp(db: Db, atlas: AtlasClient) {
   });
   app.post('/recepciones/:id/reintentar', async (c) =>
     c.json(await recepciones.sincronizar(db, atlas, c.get('ctx'), entero(c.req.param('id'), 'id'))),
+  );
+
+  // ── Conciliación contra Atlas ONE ───────────────────────────────────────
+  app.get('/conciliacion', async (c) =>
+    c.json(await conciliacion.conciliar(db, atlas, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'))),
+  );
+  app.get('/conciliacion/ajustes', (c) =>
+    c.json(conciliacion.historial(db, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'), Number(c.req.query('limit') ?? 50))),
+  );
+  app.post('/conciliacion/acomodar', async (c) =>
+    c.json(await conciliacion.ajustar(db, atlas, c.get('ctx'), 'ACOMODO', conciliacion.AjusteIn.parse(await cuerpo(c))), 201),
+  );
+  app.post('/conciliacion/baja', async (c) =>
+    c.json(await conciliacion.ajustar(db, atlas, c.get('ctx'), 'BAJA', conciliacion.AjusteIn.parse(await cuerpo(c))), 201),
   );
 
   // ── Existencias por ubicación ────────────────────────────────────────────

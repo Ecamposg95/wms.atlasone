@@ -70,6 +70,42 @@ export interface Existencia {
   updated_at: string;
 }
 
+export interface ItemConciliacion {
+  variant_id: string;
+  sku: string | null;
+  nombre: string;
+  atlas: number;
+  wms: number;
+  /** atlas − wms: positivo = sin ubicar; negativo = de más en el WMS. */
+  diferencia: number;
+  ubicaciones: { ubicacion_id: number; ubicacion: string; cantidad: number }[];
+  pendientes: string[];
+}
+export interface Conciliacion {
+  resumen: {
+    productos: number;
+    cuadran: number;
+    con_diferencia: number;
+    sin_ubicar: number;
+    de_mas: number;
+    recepciones_pendientes: string[];
+  };
+  items: ItemConciliacion[];
+}
+export interface AjusteConciliacion {
+  id: number;
+  tipo: 'ACOMODO' | 'BAJA';
+  sku: string | null;
+  nombre: string | null;
+  ubicacion: string;
+  cantidad: number;
+  atlas: number;
+  wms: number;
+  nota: string | null;
+  usuario: string | null;
+  created_at: string;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -136,6 +172,12 @@ export const api = {
     r: { branch_id: number; proveedor?: string; referencia?: string; notas?: string; lineas: LineaRecepcion[] },
   ) => pedir<Recepcion>('POST', '/recepciones', r, { 'Idempotency-Key': clave }),
   reintentar: (id: number) => pedir<Recepcion>('POST', `/recepciones/${id}/reintentar`),
+  conciliacion: (branch_id: number) => pedir<Conciliacion>('GET', `/conciliacion${qs({ branch_id })}`),
+  ajustesConciliacion: (branch_id: number) => pedir<AjusteConciliacion[]>('GET', `/conciliacion/ajustes${qs({ branch_id })}`),
+  ajustar: (
+    tipo: 'acomodar' | 'baja',
+    a: { branch_id: number; variant_id: string; ubicacion_id: number; cantidad: number; nota?: string },
+  ) => pedir<{ ubicacion: string; cantidad: number; diferencia_restante: number }>('POST', `/conciliacion/${tipo}`, a),
   existencias: (f: { branch_id: number; q?: string; ubicacion_id?: number; limit?: number; offset?: number }) =>
     pedir<{ total: number; items: Existencia[] }>('GET', `/existencias${qs(f)}`),
 };
