@@ -1,9 +1,19 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Icon } from './components/ui';
 import { useStore } from './domain/store';
+import { ConSesion, useSesion } from './operacion/sesion';
+import { Existencias, Recepcion, Ubicaciones } from './operacion/vistas';
 import { CycleCounts, DigitalTwin, Exceptions, Fleet, Inventory, Overview, Rfid, SettingsView } from './views/views';
 
-const NAV = [
+/** Operación: datos reales vía la API del WMS y Atlas ONE. */
+const OPERACION = [
+  ['recepcion', 'Recepción', 'Recepción de mercancía'],
+  ['ubicaciones', 'Ubicaciones', 'Ubicaciones'],
+  ['existencias', 'Existencias', 'Existencias por ubicación'],
+] as const;
+
+/** Concepto con datos ficticios (simulación en el navegador). */
+const DEMO = [
   ['overview', 'Overview', 'Warehouse overview'],
   ['inventory', 'Inventory', 'Inventory'],
   ['counts', 'Cycle counts', 'Cycle counts'],
@@ -14,13 +24,17 @@ const NAV = [
   ['settings', 'Settings', 'Settings'],
 ] as const;
 
+const NAV = [...OPERACION, ...DEMO];
+const ES_OPERACION = new Set<string>(OPERACION.map((n) => n[0]));
+
 const current = () => {
   const r = window.location.hash.replace(/^#\/?/, '');
-  return NAV.some((n) => n[0] === r) ? r : 'overview';
+  return NAV.some((n) => n[0] === r) ? r : 'recepcion';
 };
 
 export default function App() {
   const { state } = useStore();
+  const { sesion, sucursal, elegirSucursal, salir } = useSesion();
   const [route, setRoute] = useState(current);
   useEffect(() => {
     const on = () => setRoute(current());
@@ -31,7 +45,11 @@ export default function App() {
     window.location.hash = '/' + r;
   };
   const title = NAV.find((n) => n[0] === route)![2];
+  const operacion = ES_OPERACION.has(route);
   const views: Record<string, ReactNode> = {
+    recepcion: <ConSesion>{({ sucursal }) => <Recepcion key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
+    ubicaciones: <ConSesion>{({ sucursal }) => <Ubicaciones key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
+    existencias: <ConSesion>{({ sucursal }) => <Existencias key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     overview: <Overview go={go} />,
     inventory: <Inventory />,
     counts: <CycleCounts />,
@@ -58,14 +76,41 @@ export default function App() {
             <b>Atlas</b> <span>/ Inventory Intelligence</span>
           </div>
         </div>
-        <div className="site">
-          <i className={state.settings.live ? 'live' : ''} />
-          {state.settings.site}
-        </div>
+        {operacion ? (
+          sesion && sucursal ? (
+            <div className="site">
+              <i className="live" />
+              {sesion.sucursales.length > 1 ? (
+                <select aria-label="Sucursal" value={sucursal.id} onChange={(e) => elegirSucursal(Number(e.target.value))}>
+                  {sesion.sucursales.map((s) => (
+                    <option key={s.id} value={s.id}>{s.nombre}</option>
+                  ))}
+                </select>
+              ) : (
+                sucursal.nombre
+              )}
+              <span>· {sesion.usuario.full_name || sesion.usuario.username}</span>
+              <button className="btn ghost" onClick={salir}>Salir</button>
+            </div>
+          ) : null
+        ) : (
+          <div className="site">
+            <i className={state.settings.live ? 'live' : ''} />
+            {state.settings.site}
+          </div>
+        )}
       </header>
       <div className="body">
         <nav aria-label="Main">
-          {NAV.map(([id, label]) => (
+          <span className="nav-group">Operación</span>
+          {OPERACION.map(([id, label]) => (
+            <a key={id} href={`#/${id}`} className={route === id ? 'on' : ''} aria-current={route === id ? 'page' : undefined}>
+              <Icon name={id} />
+              <span>{label}</span>
+            </a>
+          ))}
+          <span className="nav-group">Demo · datos ficticios</span>
+          {DEMO.map(([id, label]) => (
             <a key={id} href={`#/${id}`} className={route === id ? 'on' : ''} aria-current={route === id ? 'page' : undefined}>
               <Icon name={id} />
               <span>{label}</span>
@@ -76,10 +121,10 @@ export default function App() {
         <main>
           <div className="title">
             <h1>{title}</h1>
-            <span className="eyebrow">{state.settings.live ? 'Live' : 'Paused'}</span>
+            <span className="eyebrow">{operacion ? 'Conectado a Atlas ONE' : state.settings.live ? 'Live' : 'Paused'}</span>
           </div>
           {views[route]}
-          <p className="foot">Concepto · Datos ficticios</p>
+          <p className="foot">{operacion ? 'Atlas ONE · WMS' : 'Concepto · Datos ficticios'}</p>
         </main>
       </div>
     </div>

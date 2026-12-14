@@ -1,0 +1,139 @@
+/** Cliente de la API del WMS (`/api`). La sesión es la de Atlas ONE. */
+
+const K_TOKEN = 'wms_token';
+const K_ORG = 'wms_org';
+
+export interface Sucursal {
+  id: number;
+  nombre: string;
+  tipo: string;
+  vende: boolean;
+}
+export interface Sesion {
+  usuario: { id: number; username: string; full_name?: string | null; role: string; branch_id?: number | null };
+  organizacion_id: number;
+  sucursales: Sucursal[];
+}
+export interface Variante {
+  variant_id: string;
+  sku: string | null;
+  nombre: string;
+}
+export interface Ubicacion {
+  id: number;
+  branch_id: number;
+  codigo: string;
+  zona: string;
+  rack: string | null;
+  nivel: string | null;
+  posicion: string | null;
+  tipo: 'RACK' | 'PISO' | 'RECEPCION';
+  activa: boolean;
+  piezas: number;
+}
+export interface LineaRecepcion {
+  variant_id: string;
+  sku: string | null;
+  nombre: string;
+  cantidad: number;
+  costo_unitario?: number | null;
+  ubicacion_id: number;
+  ubicacion?: string;
+}
+export interface Recepcion {
+  id: number;
+  folio: string;
+  branch_id: number;
+  proveedor: string | null;
+  referencia: string | null;
+  notas: string | null;
+  estado: 'PENDIENTE' | 'SINCRONIZANDO' | 'APLICADA' | 'ERROR';
+  atlas_folio: string | null;
+  error: string | null;
+  intentos: number;
+  usuario: string | null;
+  created_at: string;
+  aplicada_at: string | null;
+  piezas: number;
+  lineas?: LineaRecepcion[];
+}
+export interface Existencia {
+  ubicacion_id: number;
+  ubicacion: string;
+  zona: string;
+  variant_id: string;
+  sku: string | null;
+  nombre: string;
+  cantidad: number;
+  updated_at: string;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Avisa a la app cuando la sesión deja de valer (401), para volver al login. */
+export const alSalir = new EventTarget();
+
+export function guardarSesion(token: string, orgId: number) {
+  localStorage.setItem(K_TOKEN, token);
+  localStorage.setItem(K_ORG, String(orgId));
+}
+export function borrarSesion() {
+  localStorage.removeItem(K_TOKEN);
+  localStorage.removeItem(K_ORG);
+}
+export const haySesion = () => !!localStorage.getItem(K_TOKEN) && !!localStorage.getItem(K_ORG);
+
+async function pedir<T>(metodo: string, ruta: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
+  const headers: Record<string, string> = { ...extra };
+  const token = localStorage.getItem(K_TOKEN);
+  const org = localStorage.getItem(K_ORG);
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (org) headers['X-Organization-ID'] = org;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(`/api${ruta}`, { method: metodo, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, 'Sin conexión con el WMS.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && ruta !== '/auth/login') {
+      borrarSesion();
+      alSalir.dispatchEvent(new Event('salir'));
+    }
+    throw new ApiError(res.status, (data as { detail?: string }).detail ?? `Error ${res.status}`);
+  }
+  return data as T;
+}
+
+const qs = (p: Record<string, string | number | undefined>) =>
+  '?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString();
+
+export const api = {
+  login: (username: string, pin: string) =>
+    pedir<{ access_token: string; organization: { id: number; name: string } | null }>('POST', '/auth/login', { username, pin }),
+  sesion: () => pedir<Sesion>('GET', '/sesion'),
+  catalogo: (q: string) => pedir<Variante[]>('GET', `/catalogo${qs({ q })}`),
+  ubicaciones: (branch_id: number, activas = false) => pedir<Ubicacion[]>('GET', `/ubicaciones${qs({ branch_id, activas: activas ? 1 : undefined })}`),
+  crearUbicacion: (u: { branch_id: number; zona: string; rack?: string; nivel?: string; posicion?: string; tipo: string; codigo?: string }) =>
+    pedir<Ubicacion>('POST', '/ubicaciones', u),
+  crearLote: (l: { branch_id: number; zona: string; rack_desde: number; rack_hasta: number; niveles: number; posiciones: number }) =>
+    pedir<{ creadas: number; existentes: number }>('POST', '/ubicaciones/lote', l),
+  activarUbicacion: (id: number, activa: boolean) => pedir<Ubicacion>('PATCH', `/ubicaciones/${id}`, { activa }),
+  recepciones: (branch_id: number) => pedir<Recepcion[]>('GET', `/recepciones${qs({ branch_id })}`),
+  recepcion: (id: number) => pedir<Recepcion>('GET', `/recepciones/${id}`),
+  recibir: (
+    clave: string,
+    r: { branch_id: number; proveedor?: string; referencia?: string; notas?: string; lineas: LineaRecepcion[] },
+  ) => pedir<Recepcion>('POST', '/recepciones', r, { 'Idempotency-Key': clave }),
+  reintentar: (id: number) => pedir<Recepcion>('POST', `/recepciones/${id}/reintentar`),
+  existencias: (f: { branch_id: number; q?: string; ubicacion_id?: number; limit?: number; offset?: number }) =>
+    pedir<{ total: number; items: Existencia[] }>('GET', `/existencias${qs(f)}`),
+};

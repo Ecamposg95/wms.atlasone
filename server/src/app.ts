@@ -1,0 +1,105 @@
+import { Hono, type Context } from 'hono';
+import { z } from 'zod';
+import { AtlasError, type AtlasClient } from './atlas.ts';
+import { HttpError, autenticar, type Env } from './auth.ts';
+import type { Db } from './db.ts';
+import * as existencias from './existencias.ts';
+import * as recepciones from './recepciones.ts';
+import * as ubicaciones from './ubicaciones.ts';
+
+/** La API del WMS. Todo bajo `/api`; el frontend habla solo con ella. */
+export function crearApp(db: Db, atlas: AtlasClient) {
+  const app = new Hono<Env>().basePath('/api');
+
+  app.onError((e, c) => {
+    if (e instanceof HttpError) return c.json({ detail: e.message }, e.status);
+    if (e instanceof z.ZodError) return c.json({ detail: e.issues.map((i) => `${i.path.join('.') || 'cuerpo'}: ${i.message}`).join('; ') }, 422);
+    if (e instanceof AtlasError) return c.json({ detail: `Atlas ONE: ${e.detail}` }, e.status === 401 || e.status === 403 ? e.status : 502);
+    console.error(e);
+    return c.json({ detail: 'Error interno del WMS.' }, 500);
+  });
+
+  app.get('/salud', (c) => c.json({ ok: true }));
+
+  // ── Sesión: el login es el de Atlas ONE ──────────────────────────────────
+  app.post('/auth/login', async (c) => {
+    const { username, pin } = z.object({ username: z.string().trim().min(1), pin: z.string().min(1) }).parse(await cuerpo(c));
+    const r = await atlas.login(username, pin);
+    return c.json({ access_token: r.access_token, user: r.user, organization: r.organization ?? null, branch: r.branch ?? null });
+  });
+
+  app.use('/*', autenticar(atlas));
+
+  app.get('/sesion', (c) => {
+    const { usuario, sucursales, sesion } = c.get('ctx');
+    return c.json({ usuario, organizacion_id: sesion.orgId, sucursales });
+  });
+
+  // ── Catálogo: se busca en Atlas ONE, no se copia ─────────────────────────
+  app.get('/catalogo', async (c) => {
+    const q = (c.req.query('q') ?? '').trim();
+    if (q.length < 2) return c.json([]);
+    const r = await atlas.buscarVariantes(c.get('ctx').sesion, q);
+    return c.json(r.map((v) => ({ variant_id: v.id, sku: v.sku, nombre: v.product_name })));
+  });
+
+  // ── Ubicaciones (propias del WMS) ────────────────────────────────────────
+  app.get('/ubicaciones', (c) =>
+    c.json(ubicaciones.listar(db, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'), c.req.query('activas') === '1')),
+  );
+  app.post('/ubicaciones', async (c) =>
+    c.json(ubicaciones.crear(db, c.get('ctx'), ubicaciones.UbicacionIn.parse(await cuerpo(c))), 201),
+  );
+  app.post('/ubicaciones/lote', async (c) =>
+    c.json(ubicaciones.crearLote(db, c.get('ctx'), ubicaciones.LoteIn.parse(await cuerpo(c))), 201),
+  );
+  app.patch('/ubicaciones/:id', async (c) => {
+    const { activa } = z.object({ activa: z.boolean() }).parse(await cuerpo(c));
+    return c.json(ubicaciones.cambiarActiva(db, c.get('ctx'), entero(c.req.param('id'), 'id'), activa));
+  });
+
+  // ── Recepciones ──────────────────────────────────────────────────────────
+  app.get('/recepciones', (c) =>
+    c.json(recepciones.listar(db, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'), Number(c.req.query('limit') ?? 50))),
+  );
+  app.get('/recepciones/:id', (c) => c.json(recepciones.obtener(db, c.get('ctx'), entero(c.req.param('id'), 'id'))));
+  app.post('/recepciones', async (c) => {
+    const clave = c.req.header('Idempotency-Key')?.trim();
+    if (!clave || clave.length > 100) throw new HttpError(400, 'Falta la cabecera Idempotency-Key.');
+    const body = recepciones.RecepcionIn.parse(await cuerpo(c));
+    const { recepcion, nueva } = await recepciones.crear(db, atlas, c.get('ctx'), body, clave);
+    return c.json(recepcion, nueva ? 201 : 200);
+  });
+  app.post('/recepciones/:id/reintentar', async (c) =>
+    c.json(await recepciones.sincronizar(db, atlas, c.get('ctx'), entero(c.req.param('id'), 'id'))),
+  );
+
+  // ── Existencias por ubicación ────────────────────────────────────────────
+  app.get('/existencias', (c) =>
+    c.json(
+      existencias.listar(db, c.get('ctx'), {
+        branch_id: entero(c.req.query('branch_id'), 'branch_id'),
+        ubicacion_id: c.req.query('ubicacion_id') ? entero(c.req.query('ubicacion_id'), 'ubicacion_id') : undefined,
+        q: c.req.query('q'),
+        limit: Number(c.req.query('limit') ?? 50),
+        offset: Number(c.req.query('offset') ?? 0),
+      }),
+    ),
+  );
+
+  return app;
+}
+
+function entero(v: string | undefined, nombre: string): number {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, `Falta o es inválido: ${nombre}.`);
+  return n;
+}
+
+async function cuerpo(c: Context<Env>): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    throw new HttpError(400, 'El cuerpo debe ser JSON.');
+  }
+}
