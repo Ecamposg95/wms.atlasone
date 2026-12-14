@@ -1,26 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useSesion } from './sesion';
 import './login.css';
 
 /*
- * Mismo login que Atlas ONE (atlas-one: frontend/src/pages/Login.tsx y
- * login.css, identidad Atlas Horizon): portada, panel de vidrio con el
- * formulario y la terminal encendida sobre la colina. Solo cambian los textos
- * y a dónde se entra. login.css es copia de aquella hoja; si allá cambia, se
- * vuelve a copiar.
+ * Login propio del WMS. Misma marca que el resto de Atlas ONE (tema Niebla:
+ * tinta índigo, velo ember-índigo, Inter y JetBrains Mono), con un motivo de
+ * bodega en lugar del atardecer del punto de venta: un rack visto de frente,
+ * con una pieza recién acomodada y su ubicación.
  */
-const FUENTE_LOGIN = 'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap';
-
-function useFuenteLogin() {
-  useEffect(() => {
-    if (document.querySelector(`link[href="${FUENTE_LOGIN}"]`)) return;
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = FUENTE_LOGIN;
-    document.head.appendChild(link);
-  }, []);
-}
-
 function MarcaAtlas() {
   return (
     <svg viewBox="0 0 375.71 340" fill="currentColor" aria-hidden="true">
@@ -31,45 +18,70 @@ function MarcaAtlas() {
   );
 }
 
-/* Atardecer de fondo: cielo, tres colinas, la sombra de un árbol y grano. Decorativo. */
-function Paisaje() {
-  return (
-    <div aria-hidden="true">
-      <div className="login-cielo" />
-      <svg className="login-colinas" viewBox="0 0 1440 600" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="login-colina-1" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#B8431A" /><stop offset=".5" stopColor="#5A1D0C" /><stop offset="1" stopColor="#1A0B07" />
-          </linearGradient>
-          <linearGradient id="login-colina-2" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#6B260F" /><stop offset=".45" stopColor="#2A120A" /><stop offset="1" stopColor="#0E0806" />
-          </linearGradient>
-          <linearGradient id="login-colina-3" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#2B170D" /><stop offset=".5" stopColor="#0E0907" /><stop offset="1" stopColor="#050505" />
-          </linearGradient>
-        </defs>
-        <path fill="url(#login-colina-1)" d="M0 250 C240 170 480 240 720 215 S1200 90 1440 170 V600 H0Z" />
-        <path fill="url(#login-colina-2)" d="M0 380 C300 300 600 410 900 345 S1300 300 1440 350 V600 H0Z" />
-        <path fill="url(#login-colina-3)" d="M0 500 C260 430 520 525 820 480 S1250 450 1440 500 V600 H0Z" />
-      </svg>
-      <div className="login-arbol" />
-      <div className="login-grano" />
-    </div>
-  );
-}
+/* Rack de 4 módulos × 4 niveles. Cada celda: cajas [ancho, alto, tono]; v = vidrio, i = índigo, l = lavanda, e = ember. */
+type Caja = [number, number, 'v' | 'i' | 'l' | 'e'];
+const X0 = 30, ANCHO = 115, PISO = 470, ALTO = 110;
+const RACK: Caja[][][] = [
+  // N1 (abajo) → N4 (arriba); en cada nivel, módulos 01 → 04
+  [[[44, 62, 'v'], [40, 48, 'i']], [[86, 70, 'v']], [[40, 56, 'l'], [44, 74, 'v']], [[52, 44, 'v']]],
+  [[[84, 54, 'v']], [[38, 66, 'i'], [42, 40, 'v']], [[46, 58, 'e']], [[40, 52, 'v'], [42, 46, 'l']]],
+  [[[40, 48, 'v']], [], [[86, 62, 'v']], [[44, 58, 'i'], [38, 38, 'v']]],
+  [[[42, 60, 'l'], [40, 44, 'v']], [[60, 50, 'v']], [[40, 42, 'v']], []],
+];
 
-function TerminalEncendida() {
+function Rack() {
+  let n = 0;
   return (
-    <div aria-hidden="true">
-      <div className="login-loma" />
-      <div className="login-sombra" />
-      <div className="login-terminal">
-        <div className="login-terminal__carcasa">
-          <div className="login-terminal__pantalla"><MarcaAtlas />Atlas <span>ONE</span></div>
-          <div className="login-terminal__ranura" />
-        </div>
-      </div>
-    </div>
+    <svg className="login-rack" viewBox="-14 0 548 512" role="img" aria-label="Rack de bodega con una pieza recién acomodada en la ubicación A-03-2-1">
+      <defs>
+        <linearGradient id="login-caja-e" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stopColor="#FFB37A" /><stop offset=".55" stopColor="#F2622A" /><stop offset="1" stopColor="#C2410C" />
+        </linearGradient>
+        <linearGradient id="login-caja-i" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stopColor="#4A3A7A" /><stop offset="1" stopColor="#2E2B5F" />
+        </linearGradient>
+      </defs>
+
+      {/* Niveles y módulos, rotulados como en la app */}
+      {[1, 2, 3, 4].map((nv) => (
+        <text key={nv} className="login-rack__rotulo" x={X0 - 12} y={PISO - (nv - 1) * ALTO - 44} textAnchor="end">N{nv}</text>
+      ))}
+      {[1, 2, 3, 4].map((m) => (
+        <text key={m} className="login-rack__rotulo" x={X0 + (m - 0.5) * ANCHO} y={PISO + 26} textAnchor="middle">0{m}</text>
+      ))}
+
+      {/* Cajas */}
+      {RACK.map((nivel, i) =>
+        nivel.map((celda, j) => {
+          let x = X0 + j * ANCHO + 12;
+          return celda.map(([w, h, tono], k) => {
+            const caja = (
+              <g key={`${i}-${j}-${k}`} className={`login-caja login-caja--${tono}`} style={{ animationDelay: `${120 + n++ * 45}ms` }}>
+                <rect x={x} y={PISO - i * ALTO - 4 - h} width={w} height={h} rx="5" />
+                <line x1={x + w / 2} x2={x + w / 2} y1={PISO - i * ALTO - 4 - h} y2={PISO - i * ALTO - 4 - h + Math.min(14, h / 3)} />
+              </g>
+            );
+            x += w + 6;
+            return caja;
+          });
+        }),
+      )}
+
+      {/* Estructura: postes, largueros y piso */}
+      <g className="login-rack__estructura">
+        {[0, 1, 2, 3, 4].map((p) => <line key={p} x1={X0 + p * ANCHO} x2={X0 + p * ANCHO} y1="28" y2={PISO} />)}
+        {[1, 2, 3].map((l) => <line key={l} x1={X0} x2={X0 + 4 * ANCHO} y1={PISO - l * ALTO} y2={PISO - l * ALTO} />)}
+        <line className="login-rack__piso" x1="-14" x2="534" y1={PISO} y2={PISO} />
+      </g>
+
+      {/* La pieza recién acomodada y su ubicación */}
+      <g className="login-rack__etiqueta">
+        <path d="M 310 302 V 276 H 322" />
+        <circle cx="310" cy="302" r="3" />
+        <rect x="322" y="262" width="176" height="28" rx="14" />
+        <text x="410" y="280" textAnchor="middle">A-03-2-1 · 24 piezas</text>
+      </g>
+    </svg>
   );
 }
 
@@ -77,167 +89,90 @@ const espera = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function Login() {
   const { entrar } = useSesion();
-  const [isLoading, setIsLoading] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
-  // Portada primero: el formulario entra al oprimir «Iniciar sesión».
-  const [isRevealed, setIsRevealed] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const usuarioRef = useRef<HTMLInputElement>(null);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [verificando, setVerificando] = useState(false);
+  const [listo, setListo] = useState(false);
+  const [usuario, setUsuario] = useState('');
+  const [clave, setClave] = useState('');
+  const [verClave, setVerClave] = useState(false);
   const [error, setError] = useState('');
-  useFuenteLogin();
 
-  const revelar = () => {
-    setIsRevealed(true);
-    setTimeout(() => usuarioRef.current?.focus({ preventScroll: true }), 350);
-  };
-
-  // Clic fuera de la tarjeta: de vuelta a la portada (salvo a media entrada).
-  const alTocarFondo = (e: MouseEvent) => {
-    if (!isRevealed || isLoading || isSuccess) return;
-    if (panelRef.current && !panelRef.current.contains(e.target as Node)) setIsRevealed(false);
-  };
-
-  const handleSubmit = async (e: FormEvent) => {
+  const enviar = async (e: FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
+    setVerificando(true);
     setError('');
     try {
-      // Con la sesión ya validada amanece 750 ms antes de pasar a la app.
-      await entrar(username.trim(), password, () => {
-        setIsSuccess(true);
-        return espera(750);
+      await entrar(usuario.trim(), clave, () => {
+        setListo(true);
+        return espera(600);
       });
     } catch (err) {
       setError((err as Error).message);
-      setIsLoading(false);
+      setVerificando(false);
     }
   };
 
   return (
-    <div className={`login${isRevealed ? ' is-revealed' : ''}${isSuccess ? ' is-success' : ''}`} onClick={alTocarFondo}>
-      <Paisaje />
-      <div className="login-amanecer" aria-hidden="true" />
+    <div className={`login${listo ? ' is-listo' : ''}`}>
+      <div className="login-velo" aria-hidden="true"><i /><i /><i /></div>
+      <div className="login-grano" aria-hidden="true" />
 
-      <div className="login-portada" {...(isRevealed ? { inert: '' } : {})}>
-        <div className="login-portada__marca">
-          <MarcaAtlas />
-          Atlas <span>ONE · WMS</span>
-        </div>
-        <p className="login-portada__cejilla">Recepción · Ubicaciones · Conciliación</p>
-        <p className="login-portada__titular">
-          Tu almacén, <em>en su lugar.</em>
-        </p>
-        <p className="login-portada__bajada">
-          Recibe mercancía, acomódala por ubicación y cuádrala con Atlas ONE.
-        </p>
-        <button type="button" className="login-portada__boton" onClick={(e) => { e.stopPropagation(); revelar(); }} autoFocus>
-          Iniciar sesión
-        </button>
-      </div>
-
-      <div className="login-panel" ref={panelRef} {...(isRevealed ? {} : { inert: '' })}>
-        <section className="login-vista">
-          <TerminalEncendida />
-          <div className="login-lema">
-            <p className="login-cejilla">Almacén</p>
-            <h1 className="login-titular">
-              Cada pieza en <em>su ubicación.</em>
-            </h1>
-          </div>
-        </section>
-
+      <div className="login-marco">
         <main className="login-columna">
           <div className="login-marca">
             <MarcaAtlas />
-            Atlas <span>ONE · WMS</span>
+            <span><b>Atlas</b> ONE WMS</span>
           </div>
 
           <div className="login-acceso">
-            <div>
-              <h2 className="login-titulo">Entra a tu almacén</h2>
-              <p className="login-bajada">Con tu mismo usuario y contraseña de Atlas ONE.</p>
-            </div>
+            <p className="login-cejilla">Gestión de bodegas e inventarios</p>
+            <h1 className="login-titular">Cada pieza, <em>en su ubicación.</em></h1>
 
-            <form className="login-form" onSubmit={handleSubmit}>
+            <form className="login-form" onSubmit={enviar}>
+              <h2 className="login-titulo">Entra a tu almacén</h2>
               <div className="login-campo">
                 <label htmlFor="login-user">Usuario</label>
                 <input
-                  id="login-user"
-                  ref={usuarioRef}
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  placeholder="Tu usuario"
-                  required
+                  id="login-user" type="text" value={usuario} onChange={(e) => setUsuario(e.target.value)}
+                  autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus required
                 />
               </div>
               <div className="login-campo">
-                <label htmlFor="login-pass">Contraseña</label>
-                <div className="login-campo__clave">
-                  <input
-                    id="login-pass"
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    autoComplete="current-password"
-                    placeholder="Tu contraseña"
-                    required
-                  />
-                  <button
-                    type="button"
-                    className="login-ojo"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                  >
-                    {showPassword ? (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                        <line x1="1" y1="1" x2="23" y2="23" />
-                      </svg>
-                    ) : (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
-                    )}
+                <div className="login-campo__fila">
+                  <label htmlFor="login-pass">Contraseña</label>
+                  <button type="button" className="login-ver" onClick={() => setVerClave((v) => !v)} aria-pressed={verClave}>
+                    {verClave ? 'Ocultar' : 'Mostrar'}
                   </button>
                 </div>
+                <input
+                  id="login-pass" type={verClave ? 'text' : 'password'} value={clave} onChange={(e) => setClave(e.target.value)}
+                  autoComplete="current-password" required
+                />
               </div>
 
               {error && <p className="login-error" role="alert">{error}</p>}
 
-              <button
-                type="submit"
-                className={`login-boton${isSuccess ? ' is-listo' : ''}`}
-                disabled={isLoading}
-                aria-busy={isLoading && !isSuccess}
-              >
-                {isLoading && !isSuccess && <span className="login-boton__giro" aria-hidden="true" />}
-                {isSuccess && (
-                  <svg className="login-boton__palomita" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M5 12.5l4.5 4.5L19 7.5" />
-                  </svg>
-                )}
-                {isSuccess ? 'Bienvenido' : isLoading ? 'Verificando…' : 'Entrar'}
+              <button type="submit" className="login-boton" disabled={verificando} aria-busy={verificando && !listo}>
+                {verificando && !listo && <span className="login-boton__giro" aria-hidden="true" />}
+                {listo ? 'Bienvenido' : verificando ? 'Verificando…' : 'Entrar'}
               </button>
+              <p className="login-ayuda">Es tu mismo usuario de Atlas ONE, con rol de bodega.</p>
             </form>
-
-            <p className="login-ayuda">
-              Se necesita rol de bodega y el módulo de logística encendido. ¿Problemas para entrar? Pide ayuda al administrador de tu negocio.
-            </p>
           </div>
 
           <footer className="login-pie">
-            <span>Atlas ONE — Atlas Tech</span>
+            <span>Atlas ONE / WMS</span>
             <a href="https://app.atlasone.com.mx">Ir a Atlas ONE ↗</a>
           </footer>
         </main>
+
+        <aside className="login-vista">
+          <Rack />
+          <ul className="login-pasos" aria-label="Qué haces en el WMS">
+            <li><span>01</span>Recibe</li>
+            <li><span>02</span>Acomoda</li>
+            <li><span>03</span>Cuadra con Atlas ONE</li>
+          </ul>
+        </aside>
       </div>
     </div>
   );
