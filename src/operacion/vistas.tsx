@@ -95,7 +95,8 @@ export function Recepcion({ sucursal }: { sucursal: Sucursal }) {
           </label>
         </div>
 
-        <AgregarLinea branchId={sucursal.id} ubicaciones={ubic.data ?? []} onAgregar={(l) => setLineas((xs) => [...xs, l])} />
+        {/* key: al registrar se limpia también el renglón a medio capturar y su error. */}
+        <AgregarLinea key={clave} branchId={sucursal.id} ubicaciones={ubic.data ?? []} onAgregar={(l) => setLineas((xs) => [...xs, l])} />
 
         {lineas.length > 0 && (
           <div className="scroll">
@@ -495,7 +496,6 @@ export function Existencias({ sucursal }: { sucursal: Sucursal }) {
 
   return (
     <Card
-      title="Existencias por ubicación"
       right={
         <label className="field">
           <span className="sr">Buscar</span>

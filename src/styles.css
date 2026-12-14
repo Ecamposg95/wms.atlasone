@@ -89,9 +89,9 @@ h2 { font-size: 18px; font-weight: 500; letter-spacing: -0.01em; }
 .scroll { overflow-x: auto; }
 table { width: 100%; min-width: 520px; border-collapse: collapse; }
 th { text-align: left; padding: 0 12px 10px 0; }
-th.r { text-align: right; padding-right: 0; }
+th.r { text-align: right; }
+th:last-child, td:last-child { padding-right: 0; }
 td { padding: 12px 12px 12px 0; border-top: 1px solid var(--dax-rule); }
-td.r { padding-right: 0; }
 .empty { color: var(--dax-muted); padding: 20px 0; }
 .note { font-size: 13px; }
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; }
@@ -168,3 +168,12 @@ progress, meter { width: 120px; height: 8px; vertical-align: middle; accent-colo
 .err { color: var(--dax-ember-text); background: var(--dax-ember-wash); padding: 8px 12px; border-radius: 10px; }
 .ok { color: var(--dax-good); background: var(--dax-good-wash); padding: 8px 12px; border-radius: 10px; }
 .detalle { border: 1px solid var(--dax-rule); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+
+/* Teléfono: el menú pasa a una fila deslizable para que la pantalla de trabajo quede arriba. */
+@media (max-width: 700px) {
+  .top { padding: 12px 16px; }
+  nav { flex-direction: row; flex-basis: 100%; overflow-x: auto; padding: 8px 12px; gap: 4px; border-bottom: 1px solid var(--dax-rule); }
+  nav a { flex: none; min-height: 40px; padding: 0 12px; }
+  .nav-group { display: none; }
+  main { padding: 16px 12px; }
+}
