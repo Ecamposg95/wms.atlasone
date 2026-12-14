@@ -37,6 +37,9 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
         <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />
       </>
     ),
+    recepcion: <path d="M3 13h4l2 3h6l2-3h4M5 13V6a1 1 0 011-1h12a1 1 0 011 1v7M12 7v6M9.5 10.5L12 13l2.5-2.5M3 13v5a1 1 0 001 1h16a1 1 0 001-1v-5" />,
+    ubicaciones: <path d="M4 20V4M20 20V4M4 9h16M4 14.5h16M8 6.5h3M13 12h3M8 17.5h3" />,
+    existencias: <path d="M4 6h16M4 12h16M4 18h10M17 16l2 2 3-3" />,
     ok: <path d="M5 12.5l4.5 4.5L19 7.5" />,
     warn: <path d="M12 4l9 16H3L12 4zM12 10v4.5M12 17.5v.01" />,
     pending: (
@@ -67,12 +70,19 @@ const LABEL: Record<string, string> = {
   charging: 'Charging',
   running: 'Running',
   done: 'Done',
+  APLICADA: 'Aplicada',
+  ERROR: 'Error',
+  PENDIENTE: 'Pendiente',
+  SINCRONIZANDO: 'Enviando',
+  activa: 'Activa',
+  inactiva: 'Inactiva',
 };
 const TONE: Record<string, 'good' | 'bad' | 'info' | 'mute'> = {
   verified: 'good', resolved: 'good', online: 'good', done: 'good',
   discrepancy: 'bad', open: 'bad', offline: 'bad',
   en_route: 'info', scanning: 'info', running: 'info',
   pending: 'mute', idle: 'mute', charging: 'mute',
+  APLICADA: 'good', activa: 'good', ERROR: 'bad', SINCRONIZANDO: 'info', PENDIENTE: 'mute', inactiva: 'mute',
 };
 const ICON = { good: 'ok', bad: 'warn', info: 'fleet', mute: 'pending' };
 

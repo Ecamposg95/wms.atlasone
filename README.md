@@ -4,27 +4,65 @@ WMS especializado con CORE Atlas ONE.
 
 Este repositorio contiene **Atlas / Inventory Intelligence**: la interfaz del almacén (visión general, inventario, conteos cíclicos, RFID, flota, gemelo digital, excepciones y ajustes).
 
-> Todos los datos son ficticios. No hay backend todavía: el estado vive en el navegador (`localStorage`) y las lecturas se simulan.
+> **Operación** (Recepción, Ubicaciones, Existencias) trabaja con datos reales de Atlas ONE. Las demás secciones son la **demo**: datos ficticios en el navegador.
+
+## Cómo se conecta con Atlas ONE
+
+El WMS **no reconstruye Atlas ONE: lo usa por su API**. Tiene su propia API (`server/`, Node + TypeScript) que guarda solo lo que Atlas ONE no tiene, y pide todo lo demás al core.
+
+```
+Navegador ──/api──▶ API del WMS (server/) ──/api──▶ Atlas ONE (FastAPI)
+                     │ SQLite: ubicaciones,          login, usuario, sucursales,
+                     │ existencias por ubicación,    catálogo, existencia total
+                     │ recepciones, bitácora         (entrada de proveedor)
+```
+
+| Dato | Dónde vive | Cómo se obtiene |
+|---|---|---|
+| Usuarios, PIN, roles, módulos | Atlas ONE | `POST /api/auth/login`, `GET /api/users/me` |
+| Sucursales que puede operar | Atlas ONE | `GET /api/bodegas/ubicaciones` (exige rol de bodega y módulo `logistics`) |
+| Catálogo | Atlas ONE | `GET /api/bodegas/existencias?todas=true` (nombre, SKU o código de barras) |
+| Existencia total por sucursal | Atlas ONE | Cada recepción crea una `ENTRADA_PROVEEDOR` y la aplica |
+| Ubicaciones (zona-rack-nivel-posición) | WMS | Propio |
+| Existencia por ubicación y su bitácora | WMS | Propio |
+
+**Recepción.** Se guarda primero en el WMS y luego se manda a Atlas ONE. Solo cuando Atlas ONE la aplicó se suman las piezas a las ubicaciones, así que las dos existencias no se separan si falla la red. Si algo falla, queda en `ERROR` y se reintenta sin duplicar: el folio de Atlas ONE se guarda en cuanto se crea, y la cabecera `Idempotency-Key` evita registrar dos veces el mismo envío. En Atlas ONE la entrada lleva la nota `WMS REC-000001`, que aparece en su kardex.
+
+**Solo rutas de Bodega.** El rol BODEGUERO de Atlas ONE está confinado a `/api/bodegas`, `/api/auth` y `/api/users/me` (`app/core/security/rol_confinado.py`); el WMS no usa ninguna otra, y el Atlas ONE falso de las pruebas aplica la misma regla.
+
+**Sesión.** Es la de Atlas ONE: mismo usuario y PIN. La API del WMS valida el token contra Atlas ONE en cada petición (con 60 s de caché), así que los permisos los decide el core.
 
 ## Uso
+
+Requiere Node 24 o más reciente (usa `node:sqlite` y ejecuta TypeScript sin compilar).
 
 ```bash
 npm install
 ```
 
+Desarrollo, en tres terminales. Usa `dev:atlas-falso` si no tienes Atlas ONE corriendo en `:8000`:
+
 ```bash
-npm run dev
+npm run dev:atlas-falso   # Atlas ONE de prueba en :8000 (bodega / 1234)
+npm run dev:api           # API del WMS en :8787 (ATLAS_API_URL=http://localhost:8000)
+npm run dev               # frontend en :5173, /api → :8787
 ```
 
 ```bash
-npm test
+npm test                  # reductor de la demo + API del WMS contra un Atlas ONE falso
+npm run build             # tipos (frontend y API) + frontend en dist/
+npm start                 # producción: un proceso sirve la API y dist/
 ```
 
-```bash
-npm run build
-```
+Variables: `ATLAS_API_URL` (por omisión `http://localhost:8000`), `PORT` (`8787`), `WMS_DB_PATH` (`data/wms.db`), `WMS_STATIC_DIR` (`dist`).
 
-## Qué hace
+## Operación (datos reales)
+
+- **Recepción**: proveedor, factura o remisión; cada renglón es un producto del catálogo de Atlas ONE, una cantidad y una ubicación. Al registrar suma en Atlas ONE y acomoda en el WMS. Historial con reintento.
+- **Ubicaciones**: alta de un bloque de racks completo (zona, racks, niveles, posiciones) o de una ubicación suelta (andén, piso). No se puede desactivar una ubicación con piezas.
+- **Existencias**: qué hay en cada ubicación, con búsqueda por ubicación, SKU o producto.
+
+## Demo (datos ficticios)
 
 - **Overview**: indicadores calculados del inventario (exactitud, ubicaciones verificadas, excepciones abiertas), gemelo digital y eventos recientes.
 - **Digital twin**: vista isométrica por zona. Cada ubicación se puede seleccionar (clic o teclado) para ver su conteo, marcarla como verificada, levantar una discrepancia o enviar una unidad de flota. El filtro de nivel aísla N1–N4 para alcanzar las ubicaciones tapadas por los racks de enfrente.
@@ -37,7 +75,19 @@ npm run build
 
 ## Estructura
 
+- `server/src`: API del WMS. `atlas.ts` es la única puerta hacia Atlas ONE; `recepciones.ts`, `ubicaciones.ts` y `existencias.ts` llevan la lógica; `db.ts` el esquema y las migraciones.
+- `server/test`: pruebas de la API y el Atlas ONE falso que imita sus contratos.
+- `src/api` y `src/operacion`: cliente de la API, sesión y pantallas de operación.
 - `src/domain`: tipos, datos semilla deterministas, reductor (toda la lógica) y sus pruebas.
 - `src/components`: gemelo digital y piezas de UI.
 - `src/views`: una vista por sección del menú.
 - `src/styles.css`: tema claro "Niebla" de Atlas con tokens `--dax-*`.
+
+## Siguientes pasos
+
+1. **Conciliación**: comparar la suma por ubicación del WMS contra la existencia de Atlas ONE (`GET /api/bodegas/existencias`) y señalar diferencias, por ejemplo ventas que Atlas ONE descontó y el WMS no sabe de qué ubicación salieron.
+2. **Reacomodo** entre ubicaciones (solo WMS, no toca Atlas ONE).
+3. **Conteo cíclico por ubicación** con ajuste en Atlas ONE vía `/api/inventory/counts`.
+4. **Salidas y surtido**: tomar de ubicación y reflejarlo con los movimientos de Atlas ONE.
+5. **Postgres** en lugar de SQLite cuando haya más de un proceso.
+6. **Llave de servidor** (como `channel_keys` de Atlas ONE) para lectores RFID y procesos sin usuario.
