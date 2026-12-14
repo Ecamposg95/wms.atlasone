@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Icon } from './components/ui';
 import { useStore } from './domain/store';
+import { Login } from './operacion/login';
 import { ConSesion, useSesion } from './operacion/sesion';
 import { Conciliacion } from './operacion/conciliacion';
 import { Existencias, Recepcion, Ubicaciones } from './operacion/vistas';
@@ -43,7 +44,7 @@ const current = () => {
 
 export default function App() {
   const { state } = useStore();
-  const { sesion, sucursal, elegirSucursal, salir } = useSesion();
+  const { sesion, sucursal, elegirSucursal, salir, cargando } = useSesion();
   const [route, setRoute] = useState(current);
   useEffect(() => {
     const on = () => setRoute(current());
@@ -71,6 +72,9 @@ export default function App() {
   };
   const open = state.exceptions.filter((e) => e.status === 'open').length;
 
+  // Sin sesión, la operación es solo el login a pantalla completa (como en Atlas ONE).
+  if (operacion && !cargando && !sesion) return <Login />;
+
   return (
     <div className="app">
       <header className="top">
@@ -83,7 +87,7 @@ export default function App() {
             </g>
           </svg>
           <div>
-            <b>Atlas</b> <span>/ Inventory Intelligence</span>
+            <b>Atlas</b> <span>{operacion ? 'ONE · WMS' : '/ Inventory Intelligence'}</span>
           </div>
         </div>
         {operacion ? (

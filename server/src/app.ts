@@ -47,7 +47,7 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
       r = await atlas.login(username, pin);
     } catch (e) {
       // Atlas ONE responde 401 con textos distintos según el caso; al usuario le basta uno.
-      if (e instanceof AtlasError && e.status === 401) throw new HttpError(401, 'Usuario o PIN incorrecto.');
+      if (e instanceof AtlasError && e.status === 401) throw new HttpError(401, 'Usuario o contraseña incorrectos. Intenta de nuevo.');
       throw e;
     }
     return c.json({ access_token: r.access_token, user: r.user, organization: r.organization ?? null, branch: r.branch ?? null });

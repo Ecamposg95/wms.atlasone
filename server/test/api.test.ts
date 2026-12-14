@@ -56,7 +56,7 @@ describe('sesión', () => {
     expect(r.body.organization.id).toBe(1);
     const malo = await api('POST', '/auth/login', { username: 'bodega', pin: '0000' }, {});
     expect(malo.status).toBe(401);
-    expect(malo.body.detail).toBe('Usuario o PIN incorrecto.');
+    expect(malo.body.detail).toBe('Usuario o contraseña incorrectos. Intenta de nuevo.');
   });
 
   it('sin token responde 401; un rol sin bodega, 403', async () => {

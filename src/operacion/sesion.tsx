@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { alSalir, api, borrarSesion, guardarSesion, haySesion, type Sesion, type Sucursal } from '../api/wms';
 import { Card } from '../components/ui';
 
@@ -7,7 +7,8 @@ interface Valor {
   sucursal: Sucursal | null;
   elegirSucursal: (id: number) => void;
   salir: () => void;
-  entrar: (usuario: string, pin: string) => Promise<void>;
+  /** `antes` corre con la sesión ya validada y antes de mostrar la app (animación del login). */
+  entrar: (usuario: string, pin: string, antes?: () => Promise<void>) => Promise<void>;
   cargando: boolean;
 }
 
@@ -38,7 +39,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
     return () => alSalir.removeEventListener('salir', fuera);
   }, [cargar]);
 
-  const entrar = async (usuario: string, pin: string) => {
+  const entrar = async (usuario: string, pin: string, antes?: () => Promise<void>) => {
     const r = await api.login(usuario, pin);
     if (!r.organization) throw new Error('Tu usuario no tiene organización en Atlas ONE.');
     guardarSesion(r.access_token, r.organization.id);
@@ -46,6 +47,7 @@ export function SesionProvider({ children }: { children: ReactNode }) {
       borrarSesion();
       throw e;
     });
+    await antes?.();
     setSesion(s);
   };
 
@@ -70,52 +72,11 @@ export function useSesion() {
   return v;
 }
 
-/** Las pantallas de operación exigen sesión de Atlas ONE y una sucursal. */
+/** Las pantallas de operación exigen sesión de Atlas ONE y una sucursal. Sin sesión, App muestra el login a pantalla completa. */
 export function ConSesion({ children }: { children: (s: { sesion: Sesion; sucursal: Sucursal }) => ReactNode }) {
   const { sesion, sucursal, cargando } = useSesion();
   if (cargando) return <p className="muted">Conectando con Atlas ONE…</p>;
-  if (!sesion) return <Login />;
+  if (!sesion) return null;
   if (!sucursal) return <Card><p className="empty">Tu usuario no tiene una sucursal asignada en Atlas ONE.</p></Card>;
   return <>{children({ sesion, sucursal })}</>;
-}
-
-function Login() {
-  const { entrar } = useSesion();
-  const [usuario, setUsuario] = useState('');
-  const [pin, setPin] = useState('');
-  const [error, setError] = useState('');
-  const [enviando, setEnviando] = useState(false);
-
-  const enviar = async (e: FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setEnviando(true);
-    try {
-      await entrar(usuario.trim(), pin);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setEnviando(false);
-    }
-  };
-
-  return (
-    <Card title="Inicia sesión con tu usuario de Atlas ONE">
-      <form className="settings" onSubmit={enviar}>
-        <label>
-          Usuario
-          <input type="text" autoComplete="username" value={usuario} onChange={(e) => setUsuario(e.target.value)} required />
-        </label>
-        <label>
-          PIN
-          <input type="password" inputMode="numeric" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value)} required />
-        </label>
-        {error && <p className="err" role="alert">{error}</p>}
-        <div>
-          <button className="btn primary" disabled={enviando}>{enviando ? 'Entrando…' : 'Entrar'}</button>
-        </div>
-        <p className="muted note">Se necesita rol de bodega (bodeguero, gerente, administrador o dueño) y el módulo de logística encendido.</p>
-      </form>
-    </Card>
-  );
 }
