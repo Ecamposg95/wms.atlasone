@@ -1,0 +1,128 @@
+import type { ReactNode } from 'react';
+import type { Status } from '../domain/types';
+
+const S = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+
+export function Icon({ name, size = 18 }: { name: string; size?: number }) {
+  const paths: Record<string, ReactNode> = {
+    overview: (
+      <>
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </>
+    ),
+    inventory: <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9" />,
+    counts: (
+      <path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M9 12l2 2 4-4" />
+    ),
+    rfid: (
+      <>
+        <circle cx="12" cy="12" r="2" />
+        <path d="M8 8a5.5 5.5 0 000 8M16 8a5.5 5.5 0 010 8M5 5a10 10 0 000 14M19 5a10 10 0 010 14" />
+      </>
+    ),
+    fleet: <path d="M20 4L4 11l7 2 2 7 7-16z" />,
+    twin: <path d="M12 2l9 5v10l-9 5-9-5V7l9-5zM3 7l9 5 9-5M12 12v10" />,
+    exceptions: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7.5v5.5M12 16.5v.01" />
+      </>
+    ),
+    settings: (
+      <>
+        <circle cx="12" cy="12" r="3" />
+        <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />
+      </>
+    ),
+    ok: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+    warn: <path d="M12 4l9 16H3L12 4zM12 10v4.5M12 17.5v.01" />,
+    pending: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </>
+    ),
+  };
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" strokeWidth={1.7} {...S}>
+      {paths[name]}
+    </svg>
+  );
+}
+
+const LABEL: Record<string, string> = {
+  verified: 'Verified',
+  discrepancy: 'Discrepancy',
+  pending: 'Pending',
+  open: 'Open',
+  resolved: 'Resolved',
+  online: 'Online',
+  offline: 'Offline',
+  idle: 'Idle',
+  en_route: 'En route',
+  scanning: 'Scanning',
+  charging: 'Charging',
+  running: 'Running',
+  done: 'Done',
+};
+const TONE: Record<string, 'good' | 'bad' | 'info' | 'mute'> = {
+  verified: 'good', resolved: 'good', online: 'good', done: 'good',
+  discrepancy: 'bad', open: 'bad', offline: 'bad',
+  en_route: 'info', scanning: 'info', running: 'info',
+  pending: 'mute', idle: 'mute', charging: 'mute',
+};
+const ICON = { good: 'ok', bad: 'warn', info: 'fleet', mute: 'pending' };
+
+export function Pill({ value }: { value: Status | string }) {
+  const tone = TONE[value] ?? 'mute';
+  return (
+    <span className={`pill pill-${tone}`}>
+      <Icon name={ICON[tone]} size={13} />
+      {LABEL[value] ?? value}
+    </span>
+  );
+}
+
+export function Card({ title, right, children }: { title?: string; right?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="card">
+      {(title || right) && (
+        <div className="card-head">
+          {title && <h2>{title}</h2>}
+          {right && <div className="card-tools">{right}</div>}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+export function ago(ts: number, now: number = Date.now()) {
+  const s = Math.max(0, Math.round((now - ts) / 1000));
+  if (s < 5) return 'just now';
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+export function ZoneSelect({
+  zones, value, onChange, all,
+}: { zones: string[]; value: string; onChange: (z: string) => void; all?: boolean }) {
+  return (
+    <label className="field">
+      <span className="sr">Zone</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {all && <option value="">All zones</option>}
+        {zones.map((z) => (
+          <option key={z} value={z}>
+            Zone {z}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
