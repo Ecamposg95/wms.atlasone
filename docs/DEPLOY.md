@@ -35,22 +35,24 @@ Copiar `deploy/docker-compose.yml` de este repo a `/srv/apps/wms-atlasone/docker
 
 **DNS (Cloudflare):** registro `A` del subdominio elegido → IP del VPS, en **DNS only** (nube gris), igual que `app`.
 
-**Caddy:** agregar un bloque al `Caddyfile` en `/srv/caddy/`:
+**Caddy:** el WMS vive en `wms.atlasone.com.mx`. Se reemplaza el bloque `wms.atlasone.com.mx` del `Caddyfile` en `/srv/caddy/`, que antes servía la pantalla de Bodega estática de `/srv/wms` (esa pantalla sigue en `app.atlasone.com.mx/bodega`):
 
 ```caddyfile
-<subdominio>.atlasone.com.mx {
+wms.atlasone.com.mx {
     encode zstd gzip
     reverse_proxy wms-atlasone:8787
 }
 ```
 
+El `Caddyfile` se monta en el contenedor **como archivo suelto**. Un editor que escribe un archivo nuevo y lo renombra (`sed -i`, `mv`) cambia el inode, y el contenedor sigue viendo el viejo. Por eso: respaldo con `cp`, validar la versión nueva con `docker exec -i caddy caddy validate --adapter caddyfile --config /dev/stdin < nuevo`, y escribirla **encima** con `cat nuevo > /srv/caddy/Caddyfile`.
+
 Y recargar **sin corte**: `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`. Si Caddy pidió el certificado antes de que existiera el DNS, hay que usar `--force`. **No** recrear ni reiniciar el contenedor de Caddy: eso corta todos los sitios del servidor.
 
-> **Subdominio.** Hoy `wms.atlasone.com.mx` sirve la pantalla de Bodega de Atlas ONE (archivos estáticos, `atlas-one/docs/infra/wms-subdominio.md`). Hay dos caminos: dar a este WMS otro subdominio, o reemplazar el bloque `wms` del `Caddyfile` por el de arriba. Si se reemplaza, también hay que retirar el job `deploy-wms` del CI de Atlas ONE, o seguirá publicando archivos que nadie sirve.
+> **El job `deploy-wms` del CI de Atlas ONE** sigue publicando la pantalla de Bodega en `/srv/wms` en cada push a `main`. Ya no la sirve nadie, pero no estorba. Retirarlo es un cambio en el repositorio de Atlas ONE y queda para cuando se decida allá.
 
 ## Desplegar o actualizar
 
-Desde este repo, en la rama que se va a publicar:
+Desde este repo, en la rama que se va a publicar. Necesita el host `ionos` en `~/.ssh/config`. No reinicia Atlas ONE ni Caddy:
 
 ```bash
 deploy/desplegar.sh            # usa el host ssh "ionos"
