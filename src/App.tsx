@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Icon } from './components/ui';
 import { useStore } from './domain/store';
+import { Login } from './operacion/login';
 import { ConSesion, useSesion } from './operacion/sesion';
 import { Conciliacion } from './operacion/conciliacion';
 import { Existencias, Recepcion, Ubicaciones } from './operacion/vistas';
@@ -26,7 +27,14 @@ const DEMO = [
   ['settings', 'Settings', 'Settings'],
 ] as const;
 
-const NAV = [...OPERACION, ...DEMO];
+/**
+ * La demo (datos ficticios) se ve en desarrollo. En un build de producción solo
+ * aparece con VITE_MOSTRAR_DEMO=1, para que nadie confunda datos inventados con
+ * su almacén.
+ */
+export const MOSTRAR_DEMO = import.meta.env.DEV || import.meta.env.VITE_MOSTRAR_DEMO === '1';
+
+const NAV = MOSTRAR_DEMO ? [...OPERACION, ...DEMO] : [...OPERACION];
 const ES_OPERACION = new Set<string>(OPERACION.map((n) => n[0]));
 
 const current = () => {
@@ -36,7 +44,7 @@ const current = () => {
 
 export default function App() {
   const { state } = useStore();
-  const { sesion, sucursal, elegirSucursal, salir } = useSesion();
+  const { sesion, sucursal, elegirSucursal, salir, cargando } = useSesion();
   const [route, setRoute] = useState(current);
   useEffect(() => {
     const on = () => setRoute(current());
@@ -64,6 +72,9 @@ export default function App() {
   };
   const open = state.exceptions.filter((e) => e.status === 'open').length;
 
+  // Sin sesión, la operación es solo el login a pantalla completa (como en Atlas ONE).
+  if (operacion && !cargando && !sesion) return <Login />;
+
   return (
     <div className="app">
       <header className="top">
@@ -76,7 +87,7 @@ export default function App() {
             </g>
           </svg>
           <div>
-            <b>Atlas</b> <span>/ Inventory Intelligence</span>
+            <b>Atlas</b> <span>{operacion ? 'ONE · WMS' : '/ Inventory Intelligence'}</span>
           </div>
         </div>
         {operacion ? (
@@ -112,8 +123,8 @@ export default function App() {
               <span>{label}</span>
             </a>
           ))}
-          <span className="nav-group">Demo · datos ficticios</span>
-          {DEMO.map(([id, label]) => (
+          {MOSTRAR_DEMO && <span className="nav-group">Demo · datos ficticios</span>}
+          {(MOSTRAR_DEMO ? DEMO : []).map(([id, label]) => (
             <a key={id} href={`#/${id}`} className={route === id ? 'on' : ''} aria-current={route === id ? 'page' : undefined}>
               <Icon name={id} />
               <span>{label}</span>

@@ -1,4 +1,6 @@
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { AtlasError, type AtlasClient } from './atlas.ts';
 import { HttpError, autenticar, exigirSucursal, type Env } from './auth.ts';
@@ -9,8 +11,16 @@ import * as recepciones from './recepciones.ts';
 import * as ubicaciones from './ubicaciones.ts';
 
 /** La API del WMS. Todo bajo `/api`; el frontend habla solo con ella. */
-export function crearApp(db: Db, atlas: AtlasClient) {
+export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: string } = {}) {
   const app = new Hono<Env>().basePath('/api');
+
+  app.use('*', secureHeaders());
+  // Una recepción de 300 renglones pesa ~60 KB; 1 MB sobra y corta abusos.
+  app.use('*', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.json({ detail: 'La petición es demasiado grande.' }, 413) }));
+  app.use('*', async (c, next) => {
+    await next();
+    c.header('Cache-Control', 'no-store');
+  });
 
   app.onError((e, c) => {
     if (e instanceof HttpError) return c.json({ detail: e.message }, e.status);
@@ -20,7 +30,14 @@ export function crearApp(db: Db, atlas: AtlasClient) {
     return c.json({ detail: 'Error interno del WMS.' }, 500);
   });
 
-  app.get('/salud', (c) => c.json({ ok: true }));
+  app.get('/salud', (c) => {
+    try {
+      db.prepare('SELECT 1').get();
+      return c.json({ ok: true, version: opciones.version ?? 'desarrollo' });
+    } catch {
+      return c.json({ ok: false, detail: 'La base del WMS no responde.' }, 503);
+    }
+  });
 
   // ── Sesión: el login es el de Atlas ONE ──────────────────────────────────
   app.post('/auth/login', async (c) => {
@@ -30,7 +47,7 @@ export function crearApp(db: Db, atlas: AtlasClient) {
       r = await atlas.login(username, pin);
     } catch (e) {
       // Atlas ONE responde 401 con textos distintos según el caso; al usuario le basta uno.
-      if (e instanceof AtlasError && e.status === 401) throw new HttpError(401, 'Usuario o PIN incorrecto.');
+      if (e instanceof AtlasError && e.status === 401) throw new HttpError(401, 'Usuario o contraseña incorrectos. Intenta de nuevo.');
       throw e;
     }
     return c.json({ access_token: r.access_token, user: r.user, organization: r.organization ?? null, branch: r.branch ?? null });

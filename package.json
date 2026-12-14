@@ -10,7 +10,8 @@
     "build": "tsc --noEmit && tsc -p server && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "dev:atlas-falso": "node server/dev/atlas-falso.ts"
+    "dev:atlas-falso": "node server/dev/atlas-falso.ts",
+    "respaldo": "node server/dev/respaldo.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.12",

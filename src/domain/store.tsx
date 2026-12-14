@@ -20,12 +20,14 @@ function load(): State {
 
 const Ctx = createContext<{ state: State; dispatch: Dispatch<Action> } | null>(null);
 
-export function StoreProvider({ children }: { children: ReactNode }) {
+/** `activo={false}`: sin simulación ni guardado (producción sin demo). */
+export function StoreProvider({ children, activo = true }: { children: ReactNode; activo?: boolean }) {
   const [state, dispatch] = useReducer(reducer, undefined, load);
   const latest = useRef(state);
   latest.current = state;
 
   useEffect(() => {
+    if (!activo) return;
     const t = setInterval(() => {
       dispatch({ type: 'tick', ts: Date.now(), rnd: Array.from({ length: 12 }, Math.random) });
     }, 1000);
@@ -43,7 +45,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       clearInterval(p);
       window.removeEventListener('pagehide', save);
     };
-  }, []);
+  }, [activo]);
 
   return <Ctx.Provider value={{ state, dispatch }}>{children}</Ctx.Provider>;
 }
