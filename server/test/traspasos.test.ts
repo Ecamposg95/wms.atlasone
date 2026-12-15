@@ -76,4 +76,52 @@ describe('traspasos', () => {
     expect((await api('POST', `/traspasos/${t2.id}/resolver`, como, 'gerente')).body.estado).toBe('RECIBIDO');
     expect(hay(10)).toBe(20 - 6 - 5 + 2); // las 2 que faltaron regresan al origen
   });
+
+  describe('con ubicaciones del WMS', () => {
+    let u: Record<string, number>, norte: Record<string, number>;
+    const en = async (branch: number, id: number, usuario = 'dueno') =>
+      Object.fromEntries((await api('GET', `/existencias?branch_id=${branch}&ubicacion_id=${id}`, undefined, usuario)).body.items.map((x: any) => [x.sku, x.cantidad]));
+    beforeEach(async () => {
+      for (const b of [10, 11]) await api('POST', '/ubicaciones/lote', { branch_id: b, zona: 'A', rack_desde: 1, rack_hasta: 1, niveles: 1, posiciones: 2 }, 'dueno');
+      u = Object.fromEntries((await api('GET', '/ubicaciones?branch_id=10')).body.map((x: any) => [x.codigo, x.id]));
+      norte = Object.fromEntries((await api('GET', '/ubicaciones?branch_id=11', undefined, 'dueno')).body.map((x: any) => [x.codigo, x.id]));
+      await api('POST', '/bitacora', { branch_id: 10, persona: 'Ana', entradas: [{ variant_id: 'v-camisa', sku: 'CAM-001', nombre: 'Camisa lino', cantidad: 10, ubicacion_id: u['A-01-1-1'] }] }, 'bodega', { 'Idempotency-Key': `b-${++n}` });
+    });
+
+    it('al enviar se toma de la ubicación y al recibir se acomoda, una sola vez', async () => {
+      const lineas = [{ variant_id: 'v-camisa', cantidad: 4, ubicacion_id: u['A-01-1-1'] }, { variant_id: 'v-pant', cantidad: 1 }];
+      const t = await envia(lineas, 'bodega', 'con-ubi');
+      expect(t.body).toMatchObject({ estado: 'EN_TRANSITO', piezas: 5, aviso: null });
+      expect(await en(10, u['A-01-1-1'])).toEqual({ 'CAM-001': 6 });
+      await envia(lineas, 'bodega', 'con-ubi'); // reintento: no descuenta otra vez
+      expect(await en(10, u['A-01-1-1'])).toEqual({ 'CAM-001': 6 });
+
+      const d = (await api('GET', `/traspasos/${t.body.id}`)).body;
+      const camisa = d.lineas.find((l: any) => l.variant_id === 'v-camisa').id, pant = d.lineas.find((l: any) => l.variant_id === 'v-pant').id;
+      const recibo = { lineas: [{ linea_id: camisa, cantidad_recibida: 3, ubicacion_id: norte['A-01-1-2'] }, { linea_id: pant, cantidad_recibida: 1 }] };
+      const r = await api('POST', `/traspasos/${t.body.id}/recibir`, recibo, 'dueno');
+      expect(r.body).toMatchObject({ estado: 'CON_DIFERENCIA', aviso: null });
+      // Se acomoda lo que llegó (3), no lo enviado (4); el pantalón quedó sin ubicar.
+      expect(await en(11, norte['A-01-1-2'])).toEqual({ 'CAM-001': 3 });
+    });
+
+    it('si la ubicación no alcanza, no se envía nada a Atlas ONE', async () => {
+      const antes = hay(10);
+      const r = await envia([{ variant_id: 'v-camisa', cantidad: 11, ubicacion_id: u['A-01-1-1'] }]);
+      expect(r).toMatchObject({ status: 422, body: { detail: 'A-01-1-1 solo tiene 10 de Camisa lino.' } });
+      expect((await envia([{ variant_id: 'v-pant', cantidad: 1, ubicacion_id: u['A-01-1-1'] }])).body.detail).toBe('A-01-1-1 no tiene ese producto.');
+      expect((await envia([{ variant_id: 'v-camisa', cantidad: 1, ubicacion_id: norte['A-01-1-1'] }])).status).toBe(404); // ubicación de otra sucursal
+      expect(hay(10)).toBe(antes);
+      expect(atlas.estado.movimientos.filter((m: any) => m.tipo === 'TRASPASO')).toEqual([]);
+    });
+
+    it('al recibir, una ubicación ajena o inactiva se rechaza antes de tocar Atlas ONE', async () => {
+      const t = (await envia([{ variant_id: 'v-camisa', cantidad: 2 }])).body;
+      const linea = (await api('GET', `/traspasos/${t.id}`)).body.lineas[0].id;
+      const r = await api('POST', `/traspasos/${t.id}/recibir`, { lineas: [{ linea_id: linea, cantidad_recibida: 2, ubicacion_id: u['A-01-1-1'] }] }, 'dueno');
+      expect(r.status).toBe(404);
+      expect((await api('GET', `/traspasos/${t.id}`)).body.estado).toBe('EN_TRANSITO');
+    });
+  });
+
 });

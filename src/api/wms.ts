@@ -145,6 +145,8 @@ export interface Traspaso {
   recibido_por: string | null;
   recibido_at: string | null;
   lineas: { id: number; variant_id: string; nombre: string; sku: string | null; cantidad: number; cantidad_recibida: number | null; resolucion: string | null }[];
+  /** Al enviar o recibir: Atlas ONE aceptó, pero las ubicaciones del WMS no se pudieron actualizar. */
+  aviso?: string | null;
 }
 export interface Conteo {
   id: number;
@@ -301,9 +303,9 @@ export const api = {
   ) => pedir<{ ubicacion: string; cantidad: number; diferencia_restante: number }>('POST', `/conciliacion/${tipo}`, a),
   traspasos: (branch_id: number) => pedir<{ items: Traspaso[]; destinos: { id: number; nombre: string }[] }>('GET', `/traspasos${qs({ branch_id })}`),
   traspaso: (id: number) => pedir<Traspaso>('GET', `/traspasos/${id}`),
-  enviarTraspaso: (t: { branch_id: number; destino_branch_id: number; notas?: string; lineas: { variant_id: string; cantidad: number }[] }, clave: string) =>
+  enviarTraspaso: (t: { branch_id: number; destino_branch_id: number; notas?: string; lineas: { variant_id: string; cantidad: number; ubicacion_id?: number | null }[] }, clave: string) =>
     pedir<Traspaso>('POST', '/traspasos', t, { 'Idempotency-Key': clave }),
-  recibirTraspaso: (id: number, lineas: { linea_id: number; cantidad_recibida: number }[]) => pedir<Traspaso>('POST', `/traspasos/${id}/recibir`, { lineas }),
+  recibirTraspaso: (id: number, lineas: { linea_id: number; cantidad_recibida: number; ubicacion_id?: number | null }[]) => pedir<Traspaso>('POST', `/traspasos/${id}/recibir`, { lineas }),
   resolverTraspaso: (id: number, lineas: { linea_id: number; resolucion: string }[], nota?: string) => pedir<Traspaso>('POST', `/traspasos/${id}/resolver`, { lineas, nota }),
   reacomodos: (branch_id: number) => pedir<Reacomodo[]>('GET', `/reacomodos${qs({ branch_id })}`),
   reacomodar: (r: { branch_id: number; origen_id: number; destino_id: number; lineas: { variant_id: string; cantidad: number }[]; nota?: string }, clave: string) =>

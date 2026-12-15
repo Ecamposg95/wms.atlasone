@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { BotonCamara } from './camara';
-import { api, type Sucursal, type Traspaso, type Variante } from '../api/wms';
+import { api, type Sucursal, type Traspaso, type Ubicacion, type Variante } from '../api/wms';
 import { Card, Pill } from '../components/ui';
 import { useSesion } from './sesion';
 
@@ -82,7 +82,8 @@ export function Traspasos({ sucursal }: { sucursal: Sucursal }) {
   );
 }
 
-interface Renglon { v: Variante; cantidad: string }
+/** `ubis`: ubicaciones del WMS que tienen el producto (null mientras se consultan); `ubi`: de cuál se toma ('' = sin ubicación). */
+interface Renglon { v: Variante; cantidad: string; ubis: { id: number; codigo: string; cantidad: number }[] | null; ubi: string }
 
 function Enviar({ sucursal, destinos, onEnviado }: { sucursal: Sucursal; destinos: { id: number; nombre: string }[]; onEnviado: () => void }) {
   const [destino, setDestino] = useState('');
@@ -122,29 +123,39 @@ function Enviar({ sucursal, destinos, onEnviado }: { sucursal: Sucursal; destino
   const agregar = (v: Variante) => {
     setRenglones((rs) => (rs.some((r) => r.v.variant_id === v.variant_id)
       ? rs.map((r) => (r.v.variant_id === v.variant_id ? { ...r, cantidad: String((Number(r.cantidad) || 0) + 1) } : r))
-      : [...rs, { v, cantidad: '1' }]));
+      : [...rs, { v, cantidad: '1', ubis: null, ubi: '' }]));
+    // Dónde está ese producto en el WMS, para tomarlo de ahí; por omisión, de donde más hay.
+    api.existencias({ branch_id: sucursal.id, q: v.sku ?? v.nombre, limit: 200 }).then((r) => {
+      const ubis = r.items.filter((x) => x.variant_id === v.variant_id && x.cantidad > 0).map((x) => ({ id: x.ubicacion_id, codigo: x.ubicacion, cantidad: x.cantidad })).sort((a, b) => b.cantidad - a.cantidad);
+      setRenglones((rs) => rs.map((x) => (x.v.variant_id === v.variant_id && x.ubis === null ? { ...x, ubis, ubi: ubis[0] ? String(ubis[0].id) : '' } : x)));
+    }, () => setRenglones((rs) => rs.map((x) => (x.v.variant_id === v.variant_id && x.ubis === null ? { ...x, ubis: [] } : x))));
     setQ('');
     setOp([]);
     setOk('');
   };
   const total = renglones.reduce((s, r) => s + (Number(r.cantidad) || 0), 0);
   const pasados = renglones.filter((r) => Number(r.cantidad) > r.v.existencia);
+  const deDonde = (r: Renglon) => r.ubis?.find((u) => String(u.id) === r.ubi);
+  const cortos = renglones.filter((r) => { const u = deDonde(r); return u && Number(r.cantidad) > u.cantidad; });
+  const sinUbicar = renglones.some((r) => !r.ubi);
 
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
     if (!destino) return setError('Elige a qué sucursal va.');
     if (!renglones.length) return setError('Agrega al menos un producto.');
     if (renglones.some((r) => !(Number(r.cantidad) > 0))) return setError('Escribe cuántas piezas van de cada producto.');
+    if (cortos.length) return setError('Corrige las ubicaciones que no alcanzan.');
     const nombre = destinos.find((d) => String(d.id) === destino)?.nombre;
     if (!window.confirm(`Se enviarán ${num(total)} piezas a ${nombre}. Salen de la existencia de ${sucursal.nombre} en este momento. ¿Enviar?`)) return;
     setOcupado(true);
     setError('');
     try {
       const t = await api.enviarTraspaso(
-        { branch_id: sucursal.id, destino_branch_id: Number(destino), notas: notas.trim() || undefined, lineas: renglones.map((r) => ({ variant_id: r.v.variant_id, cantidad: Number(r.cantidad) })) },
+        { branch_id: sucursal.id, destino_branch_id: Number(destino), notas: notas.trim() || undefined, lineas: renglones.map((r) => ({ variant_id: r.v.variant_id, cantidad: Number(r.cantidad), ubicacion_id: r.ubi ? Number(r.ubi) : null })) },
         clave,
       );
-      setOk(`Traspaso ${t.folio} enviado a ${t.destino}: ${num(t.piezas)} piezas en tránsito.`);
+      setOk(`Traspaso ${t.folio} enviado a ${t.destino}: ${num(t.piezas)} piezas en tránsito.${sinUbicar ? ' Lo que salió sin ubicación se da de baja en Conciliación.' : ''}`);
+      if (t.aviso) setError(t.aviso);
       setRenglones([]);
       setNotas('');
       setClave(crypto.randomUUID());
@@ -195,6 +206,12 @@ function Enviar({ sucursal, destinos, onEnviado }: { sucursal: Sucursal; destino
               return (
                 <li key={r.v.variant_id}>
                   <span className="contado-nombre">{r.v.nombre}<small className="mono muted">{r.v.sku ?? ''} · hay {num(r.v.existencia)} en Atlas ONE</small></span>
+                  {r.ubis && r.ubis.length > 0 ? (
+                    <select className="selector toma" value={r.ubi} aria-label={`De qué ubicación sale ${r.v.nombre}`} aria-invalid={cortos.includes(r)} onChange={(e) => setRenglones((rs) => rs.map((x, k) => (k === i ? { ...x, ubi: e.target.value } : x)))}>
+                      {r.ubis.map((u) => <option key={u.id} value={u.id}>De {u.codigo} · hay {num(u.cantidad)}</option>)}
+                      <option value="">Sin ubicación</option>
+                    </select>
+                  ) : <small className="muted toma">{r.ubis ? 'Sin ubicación en el WMS' : 'Buscando ubicación…'}</small>}
                   <span className="paso">
                     <input inputMode="decimal" value={r.cantidad} onChange={(e) => poner(e.target.value.replace(',', '.'))} aria-label={`Piezas de ${r.v.nombre}`} />
                     <button type="button" className="btn ghost" onClick={() => setRenglones((rs) => rs.filter((_, k) => k !== i))}>Quitar</button>
@@ -205,10 +222,11 @@ function Enviar({ sucursal, destinos, onEnviado }: { sucursal: Sucursal; destino
           </ul>
         )}
         {pasados.length > 0 && <p className="err" role="alert">Pides más de lo que hay de: {pasados.map((r) => r.v.nombre).join(', ')}.</p>}
+        {cortos.map((r) => <p key={r.v.variant_id} className="err" role="alert">{deDonde(r)!.codigo} solo tiene {num(deDonde(r)!.cantidad)} de {r.v.nombre}: baja la cantidad, elige otra ubicación o «Sin ubicación».</p>)}
         {error && <p className="err" role="alert">{error}</p>}
-        {ok && <p className="ok" role="status">{ok} Si esas piezas estaban en ubicaciones, dalas de baja en <a className="enlace" href="#/conciliacion">Conciliación</a>.</p>}
+        {ok && <p className="ok" role="status">{ok}</p>}
         <div className="form-row">
-          <button className="btn primary" disabled={ocupado || !renglones.length}>{ocupado ? 'Enviando…' : `Enviar traspaso${total ? ` · ${num(total)} piezas` : ''}`}</button>
+          <button className="btn primary" disabled={ocupado || !renglones.length || cortos.length > 0}>{ocupado ? 'Enviando…' : `Enviar traspaso${total ? ` · ${num(total)} piezas` : ''}`}</button>
           <span className="muted">Al enviar, las piezas salen de {sucursal.nombre} y quedan en tránsito hasta que el destino las reciba.</span>
         </div>
       </form>
@@ -229,15 +247,29 @@ function Recibir({ id, onListo }: { id: number; onListo: () => void }) {
   const { t, error, setError } = useTraspaso(id);
   const [contado, setContado] = useState<Record<number, string>>({});
   const [ocupado, setOcupado] = useState(false);
+  // Dónde se acomoda lo recibido: una ubicación para todo, o una por producto.
+  const [ubis, setUbis] = useState<Ubicacion[]>([]);
+  const [todas, setTodas] = useState('');
+  const [donde, setDonde] = useState<Record<number, string>>({});
+  const destino = t?.destino_branch_id;
+  useEffect(() => {
+    if (destino) api.ubicaciones(destino, true).then(setUbis, () => {});
+  }, [destino]);
   if (!t) return error ? <p className="err" role="alert">{error}</p> : <p className="muted">Cargando…</p>;
   const valor = (l: Traspaso['lineas'][number]) => contado[l.id] ?? String(l.cantidad);
+  const codigo = (l: Traspaso['lineas'][number]) => (donde[l.id] ?? todas).trim().toUpperCase();
+  const ubicacion = (l: Traspaso['lineas'][number]) => ubis.find((u) => u.codigo === codigo(l));
+  const malas = [...new Set(t.lineas.filter((l) => codigo(l) && !ubicacion(l)).map(codigo))];
+  const sinUbicar = t.lineas.some((l) => Number(valor(l)) > 0 && !codigo(l));
   const difiere = t.lineas.some((l) => Number(valor(l)) !== l.cantidad);
   const recibir = async () => {
     if (t.lineas.some((l) => valor(l) === '' || !(Number(valor(l)) >= 0))) return setError('Escribe cuántas piezas llegaron de cada producto (0 si no llegó).');
+    if (malas.length) return setError(`No existe la ubicación ${malas.join(', ')} en esta sucursal.`);
     if (difiere && !window.confirm('Lo recibido no coincide con lo enviado. El traspaso quedará con diferencia hasta que gerencia lo aclare. ¿Confirmar?')) return;
     setOcupado(true);
     try {
-      await api.recibirTraspaso(id, t.lineas.map((l) => ({ linea_id: l.id, cantidad_recibida: Number(valor(l)) })));
+      const r = await api.recibirTraspaso(id, t.lineas.map((l) => ({ linea_id: l.id, cantidad_recibida: Number(valor(l)), ubicacion_id: ubicacion(l)?.id ?? null })));
+      if (r.aviso) window.alert(r.aviso);
       onListo();
     } catch (e) {
       setError((e as Error).message);
@@ -247,10 +279,23 @@ function Recibir({ id, onListo }: { id: number; onListo: () => void }) {
   return (
     <div className="pila">
       {t.notas && <p className="muted note">Notas: {t.notas}</p>}
+      {ubis.length > 0 && (
+        <label className="field">
+          <span>Acomodar todo en (opcional)</span>
+          <div className="con-camara">
+            <input list={`recibo-ubis-${id}`} value={todas} onChange={(e) => { setTodas(e.target.value); setDonde({}); setError(''); }} placeholder="Escanea o escribe la ubicación" autoComplete="off" aria-label="Ubicación para todo lo recibido" />
+            <BotonCamara onCodigo={(c) => { setTodas(c.toUpperCase()); setDonde({}); setError(''); }} titulo="Escanear ubicación para acomodar" />
+          </div>
+          <datalist id={`recibo-ubis-${id}`}>{ubis.map((u) => <option key={u.id} value={u.codigo} />)}</datalist>
+        </label>
+      )}
       <ul className="contados">
         {t.lineas.map((l) => (
           <li key={l.id}>
             <span className="contado-nombre">{l.nombre}<small className="mono muted">{l.sku ?? ''} · enviaron {num(l.cantidad)}</small></span>
+            {ubis.length > 0 && (
+              <input className="selector toma" list={`recibo-ubis-${id}`} value={donde[l.id] ?? todas} onChange={(e) => { setDonde({ ...donde, [l.id]: e.target.value }); setError(''); }} placeholder="Ubicación" autoComplete="off" aria-label={`Ubicación de ${l.nombre}`} aria-invalid={!!codigo(l) && !ubicacion(l)} />
+            )}
             <span className="paso">
               <input inputMode="decimal" value={valor(l)} onChange={(e) => setContado({ ...contado, [l.id]: e.target.value.replace(',', '.') })} aria-label={`Recibidas de ${l.nombre}`} />
             </span>
@@ -260,7 +305,7 @@ function Recibir({ id, onListo }: { id: number; onListo: () => void }) {
       {error && <p className="err" role="alert">{error}</p>}
       <div className="form-row">
         <button className="btn primary" disabled={ocupado} onClick={recibir}>{difiere ? 'Recibir con diferencia' : 'Recibir completo'}</button>
-        <span className="muted">Lo recibido entra a la existencia de esta sucursal. Después acomódalo en <a className="enlace" href="#/conciliacion">Conciliación</a>.</span>
+        <span className="muted">Lo recibido entra a la existencia de esta sucursal.{sinUbicar && <> Lo que no lleve ubicación se acomoda después en <a className="enlace" href="#/conciliacion">Conciliación</a>.</>}</span>
       </div>
     </div>
   );
