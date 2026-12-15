@@ -10,6 +10,7 @@ export function atlasFalso() {
     bodega: { id: 7, username: 'bodega', role: 'BODEGUERO', org: 1, branch_id: 10, pin: '1234' },
     cajera: { id: 8, username: 'cajera', role: 'CAJERO', org: 1, branch_id: 10, pin: '1111' },
     dueno: { id: 9, username: 'dueno', role: 'DUEÑO', org: 1, branch_id: null, pin: '9999' },
+    gerente: { id: 10, username: 'gerente', role: 'GERENTE', org: 1, branch_id: 10, pin: '2222' },
   };
   const sucursales = [
     { id: 10, nombre: 'Centro', tipo: 'STORE', vende: true },
@@ -22,7 +23,7 @@ export function atlasFalso() {
   /** Igual que rol_confinado.py: el bodeguero solo alcanza estas rutas. */
   const CONFINADO: Record<string, string[]> = { BODEGUERO: ['/api/bodegas', '/api/auth', '/api/users/me'] };
   const estado = {
-    movimientos: [] as { id: number; folio: string; estado: string; branch_id: number; lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[]; notas?: string }[],
+    movimientos: [] as { id: number; folio: string; tipo: string; estado: string; branch_id: number; lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[]; notas?: string; motivo?: string; proveedor?: string; creado_por: number }[],
     existencia: new Map<string, number>(), // `${branch}:${variant}` → piezas
     /** Fallas programadas: la próxima llamada a `aplicar` responde 500; con `aplicarYFallar` también suma. */
     fallarAplicar: 0,
@@ -69,6 +70,7 @@ export function atlasFalso() {
     return c.json(variantes.filter((v) => v.sku.toLowerCase().includes(q) || v.product_name.toLowerCase().includes(q)).map((v) => ({ ...v, packaging_units: [] })));
   });
 
+  const SALIDAS = ['USO_INTERNO', 'MERMA', 'DEVOLUCION_PROVEEDOR'];
   const bodegas = new Hono();
   bodegas.use('/*', async (c, next) => {
     const u = quien(c.req.header('Authorization'))!;
@@ -94,11 +96,14 @@ export function atlasFalso() {
     return c.json({ total: items.length, items });
   });
   bodegas.post('/movimientos', async (c) => {
-    const b = await c.req.json<{ tipo: string; branch_id: number; notas?: string; lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[] }>();
-    if (b.tipo !== 'ENTRADA_PROVEEDOR') return c.json({ detail: 'tipo' }, 422);
+    const b = await c.req.json<{ tipo: string; branch_id: number; notas?: string; motivo?: string; proveedor?: string; lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[] }>();
+    if (!['ENTRADA_PROVEEDOR', ...SALIDAS].includes(b.tipo)) return c.json({ detail: 'Tipo de movimiento desconocido.' }, 422);
     if (b.lineas.some((l: { variant_id: string }) => !variantes.some((v) => v.id === l.variant_id))) return c.json({ detail: 'Producto no encontrado.' }, 404);
     const id = estado.movimientos.length + 1;
-    const mov = { id, folio: `ENT-${id}`, estado: 'BORRADOR', branch_id: b.branch_id, lineas: b.lineas, notas: b.notas };
+    const mov = {
+      id, folio: `ENT-${id}`, tipo: b.tipo, estado: 'BORRADOR', branch_id: b.branch_id, lineas: b.lineas, notas: b.notas,
+      motivo: b.motivo, proveedor: b.proveedor, creado_por: quien(c.req.header('Authorization'))!.id,
+    };
     estado.movimientos.push(mov);
     return c.json({ id, folio: mov.folio, estado: mov.estado }, 201);
   });
@@ -113,6 +118,7 @@ export function atlasFalso() {
       estado.fallarAplicar--;
       return c.json({ detail: 'Error interno' }, 500);
     }
+    if (m.tipo !== 'ENTRADA_PROVEEDOR') return c.json({ detail: 'Solo una entrada de proveedor se aplica directo; las salidas piden autorización.' }, 409);
     if (m.estado !== 'BORRADOR') return c.json({ detail: `El documento ${m.folio} ya no es un borrador.` }, 409);
     m.estado = 'APLICADA';
     for (const l of m.lineas) {
@@ -124,6 +130,64 @@ export function atlasFalso() {
       return c.json({ detail: 'Se cortó la respuesta' }, 502);
     }
     return c.json({ id: m.id, folio: m.folio, estado: m.estado });
+  });
+  // Salidas: solicitar aparta, aprobar descuenta (solo oficina; el gerente no la propia).
+  const hay = (branch: number, variant: string) => estado.existencia.get(`${branch}:${variant}`) ?? 0;
+  const apartado = (branch: number, variant: string, menos: number) =>
+    estado.movimientos
+      .filter((x) => x.estado === 'PENDIENTE' && x.branch_id === branch && x.id !== menos)
+      .flatMap((x) => x.lineas)
+      .filter((l) => l.variant_id === variant)
+      .reduce((s, l) => s + Number(l.cantidad), 0);
+  const mov = (id: string) => estado.movimientos.find((x) => x.id === Number(id));
+  const leer = (m: { id: number; folio: string; estado: string }) => ({ id: m.id, folio: m.folio, estado: m.estado });
+
+  bodegas.post('/movimientos/:id/solicitar', (c) => {
+    const m = mov(c.req.param('id'));
+    if (!m) return c.json({ detail: 'No existe' }, 404);
+    if (!SALIDAS.includes(m.tipo)) return c.json({ detail: 'Solo las salidas piden autorización.' }, 409);
+    if (m.estado !== 'BORRADOR') return c.json({ detail: `El documento ${m.folio} ya no es un borrador y no se puede cambiar.` }, 409);
+    if (!m.motivo) return c.json({ detail: 'Escribe el motivo de la salida.' }, 422);
+    for (const l of m.lineas) {
+      const libre = hay(m.branch_id, l.variant_id) - apartado(m.branch_id, l.variant_id, m.id);
+      if (Number(l.cantidad) > libre)
+        return c.json({ detail: `No hay suficientes piezas de «${l.variant_id}»: pides ${Number(l.cantidad)} y hay ${Math.max(libre, 0)} disponibles.` }, 422);
+    }
+    m.estado = 'PENDIENTE';
+    return c.json(leer(m));
+  });
+  bodegas.post('/movimientos/:id/aprobar', (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    const m = mov(c.req.param('id'));
+    if (!m) return c.json({ detail: 'No existe' }, 404);
+    if (!['GERENTE', 'ADMINISTRADOR', 'DUEÑO'].includes(u.role)) return c.json({ detail: 'Solo administración, dueño o gerente autorizan salidas.' }, 403);
+    if (m.creado_por === u.id && u.role === 'GERENTE')
+      return c.json({ detail: 'No puedes autorizar una salida que tú capturaste; pídeselo a otro responsable.' }, 403);
+    if (m.estado !== 'PENDIENTE') return c.json({ detail: `El documento ${m.folio} no está pendiente de autorización.` }, 409);
+    for (const l of m.lineas)
+      if (Number(l.cantidad) > hay(m.branch_id, l.variant_id))
+        return c.json({ detail: `Ya no hay suficientes piezas de «${l.variant_id}».` }, 409);
+    for (const l of m.lineas) estado.existencia.set(`${m.branch_id}:${l.variant_id}`, hay(m.branch_id, l.variant_id) - Number(l.cantidad));
+    m.estado = 'APROBADA';
+    return c.json(leer(m));
+  });
+  bodegas.post('/movimientos/:id/rechazar', async (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    const m = mov(c.req.param('id'));
+    if (!m) return c.json({ detail: 'No existe' }, 404);
+    if (!['GERENTE', 'ADMINISTRADOR', 'DUEÑO'].includes(u.role)) return c.json({ detail: 'Solo administración, dueño o gerente rechazan salidas.' }, 403);
+    const { nota } = await c.req.json<{ nota?: string }>();
+    if (!nota?.trim()) return c.json({ detail: 'Escribe por qué se rechaza.' }, 422);
+    if (m.estado !== 'PENDIENTE') return c.json({ detail: `El documento ${m.folio} no está pendiente de autorización.` }, 409);
+    m.estado = 'RECHAZADA';
+    return c.json(leer(m));
+  });
+  bodegas.delete('/movimientos/:id', (c) => {
+    const m = mov(c.req.param('id'));
+    if (!m) return c.json({ detail: 'No existe' }, 404);
+    if (m.estado !== 'BORRADOR') return c.json({ detail: `El documento ${m.folio} ya no es un borrador y no se puede cambiar.` }, 409);
+    m.estado = 'CANCELADA';
+    return c.json(leer(m));
   });
   app.route('/bodegas', bodegas);
 

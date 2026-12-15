@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { AtlasError, type AtlasClient } from './atlas.ts';
 import { HttpError, autenticar, exigirSucursal, type Env } from './auth.ts';
 import type { Db } from './db.ts';
+import * as bitacora from './bitacora.ts';
 import * as conciliacion from './conciliacion.ts';
 import * as existencias from './existencias.ts';
 import * as recepciones from './recepciones.ts';
@@ -110,10 +111,39 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
     c.json(await recepciones.sincronizar(db, atlas, c.get('ctx'), entero(c.req.param('id'), 'id'))),
   );
 
-  // ── Conciliación contra Atlas ONE ───────────────────────────────────────
-  app.get('/conciliacion', async (c) =>
-    c.json(await conciliacion.conciliar(db, atlas, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'))),
+  // ── Bitácora de bodega: tarjeta por persona y día ────────────────────────
+  app.get('/bitacora', async (c) =>
+    c.json(await bitacora.dia(db, atlas, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'), c.req.query('fecha') || undefined)),
   );
+  app.post('/bitacora', async (c) => {
+    const clave = c.req.header('Idempotency-Key')?.trim();
+    if (!clave || clave.length > 100) throw new HttpError(400, 'Falta la cabecera Idempotency-Key.');
+    const body = bitacora.TarjetaIn.parse(await cuerpo(c));
+    const { documentos, nueva } = await bitacora.registrar(db, atlas, c.get('ctx'), body, clave);
+    return c.json(documentos, nueva ? 201 : 200);
+  });
+  app.post('/bitacora/:id/reintentar', async (c) =>
+    c.json(await bitacora.sincronizar(db, atlas, c.get('ctx'), entero(c.req.param('id'), 'id'))),
+  );
+  app.post('/bitacora/:id/autorizar', async (c) =>
+    c.json(await bitacora.autorizar(db, atlas, c.get('ctx'), entero(c.req.param('id'), 'id'))),
+  );
+  app.post('/bitacora/:id/rechazar', async (c) => {
+    const { nota } = bitacora.RechazoIn.parse(await cuerpo(c));
+    return c.json(await bitacora.rechazar(db, atlas, c.get('ctx'), entero(c.req.param('id'), 'id'), nota));
+  });
+  app.post('/bitacora/:id/descartar', async (c) =>
+    c.json(await bitacora.descartar(db, atlas, c.get('ctx'), entero(c.req.param('id'), 'id'))),
+  );
+
+  // ── Conciliación contra Atlas ONE ───────────────────────────────────────
+  app.get('/conciliacion', async (c) => {
+    const branchId = entero(c.req.query('branch_id'), 'branch_id');
+    exigirSucursal(c.get('ctx'), branchId);
+    // Una salida autorizada en Atlas ONE debe verse aquí antes de comparar.
+    await bitacora.revisarPendientes(db, atlas, c.get('ctx'), branchId);
+    return c.json(await conciliacion.conciliar(db, atlas, c.get('ctx'), branchId));
+  });
   app.get('/conciliacion/ajustes', (c) =>
     c.json(conciliacion.historial(db, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'), Number(c.req.query('limit') ?? 50))),
   );

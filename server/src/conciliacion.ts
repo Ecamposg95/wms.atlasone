@@ -77,9 +77,15 @@ async function calcular(db: Db, atlas: AtlasClient, ctx: Contexto, branchId: num
     .prepare(
       `SELECT DISTINCT r.folio, l.variant_id, l.sku, l.nombre
        FROM recepciones r JOIN recepcion_lineas l ON l.recepcion_id = r.id
-       WHERE r.org_id = ? AND r.branch_id = ? AND r.estado <> 'APLICADA'`,
+       WHERE r.org_id = ? AND r.branch_id = ? AND r.estado <> 'APLICADA'
+       UNION
+       -- Bitácora: un documento abierto con ubicación todavía va a mover esa ubicación.
+       SELECT DISTINCT d.folio, l.variant_id, l.sku, l.nombre
+       FROM bitacora_documentos d JOIN bitacora_lineas l ON l.documento_id = d.id
+       WHERE d.org_id = ? AND d.branch_id = ? AND l.ubicacion_id IS NOT NULL
+         AND d.estado IN ('PENDIENTE', 'SINCRONIZANDO', 'ERROR', 'POR_AUTORIZAR')`,
     )
-    .all(org, branchId);
+    .all(org, branchId, org, branchId);
   for (const p of pendientes) fila(p.variant_id as string, (p.sku as string) ?? null, p.nombre as string).pendientes.push(p.folio as string);
 
   return filas;
@@ -144,7 +150,7 @@ export async function ajustar(db: Db, atlas: AtlasClient, ctx: Contexto, tipo: '
   const f = (await calcular(db, atlas, ctx, body.branch_id)).get(body.variant_id);
   if (!f) throw new HttpError(404, 'Ese producto no tiene existencia en esta sucursal ni en Atlas ONE ni en el WMS.');
   if (f.pendientes.length)
-    throw new HttpError(409, `Primero reintenta ${f.pendientes.join(', ')}: tiene este producto y no terminó de aplicarse.`);
+    throw new HttpError(409, `Primero termina ${f.pendientes.join(', ')} (reintenta o autoriza): tiene este producto y todavía no se aplica.`);
   const dif = f.atlas_c - f.wms_c;
   const disponible = tipo === 'ACOMODO' ? dif : -dif;
   if (disponible <= 0)

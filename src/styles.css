@@ -182,3 +182,31 @@ progress, meter { width: 120px; height: 8px; vertical-align: middle; accent-colo
 tr.sub td { border-top: 0; padding-top: 0; }
 .linea .ancho { flex-basis: 100%; }
 .kpi small.note { font-size: 13px; }
+
+/* Bitácora de bodega: la tarjeta de papel (entradas | salidas) en pantalla. */
+.tarjeta-lados { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; margin: 16px 0; }
+.lado { min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 14px; border: 1px solid var(--dax-rule); background: var(--dax-surface); }
+.lado > h3 { margin: -14px -14px 0; padding: 10px 14px; font-size: 13px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; border-radius: 13px 13px 0 0; }
+.lado-entradas > h3 { background: var(--dax-ember-wash); color: var(--dax-ember-text); }
+.lado-salidas > h3 { background: #e4e6f5; color: var(--dax-indigo); }
+.lado .linea { padding: 10px; }
+.lado .linea .buscador { flex: 1 1 100%; }
+.lado-total { margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--dax-rule); display: flex; justify-content: space-between; align-items: baseline; }
+.lado-total b { font-size: 20px; font-weight: 400; }
+.dato { min-height: 36px; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: var(--dax-well); }
+.dato::first-letter { text-transform: uppercase; }
+.tarjeta { padding: 16px 0; border-top: 1px solid var(--dax-rule); }
+.tarjeta:first-of-type { border-top: 0; padding-top: 0; }
+.tarjeta-cabeza { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.tarjeta-cabeza h3 { margin: 0; font-size: 22px; font-weight: 300; letter-spacing: -0.02em; }
+.doc { display: flex; flex-direction: column; gap: 6px; }
+.doc + .doc { padding-top: 12px; border-top: 1px dashed var(--dax-rule); }
+.doc-cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.doc p { margin: 0; }
+tr.tachado td { text-decoration: line-through; color: var(--dax-faint); }
+.info { color: var(--dax-indigo); background: #e4e6f5; padding: 8px 12px; border-radius: 10px; }
+.en-linea { flex-direction: row; align-items: center; }
+.form-row.fin { justify-content: flex-end; flex-wrap: nowrap; }
+.lado table { min-width: 0; }
+.lado td { padding-top: 8px; padding-bottom: 8px; }
+.doc table tr:first-child td { border-top: 0; }

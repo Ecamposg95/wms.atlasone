@@ -3,12 +3,14 @@ import { Icon } from './components/ui';
 import { useStore } from './domain/store';
 import { Login } from './operacion/login';
 import { ConSesion, useSesion } from './operacion/sesion';
+import { Bitacora } from './operacion/bitacora';
 import { Conciliacion } from './operacion/conciliacion';
 import { Existencias, Recepcion, Ubicaciones } from './operacion/vistas';
 import { CycleCounts, DigitalTwin, Exceptions, Fleet, Inventory, Overview, Rfid, SettingsView } from './views/views';
 
 /** Operación: datos reales vía la API del WMS y Atlas ONE. */
 const OPERACION = [
+  ['bitacora', 'Bitácora', 'Bitácora de bodega'],
   ['recepcion', 'Recepción', 'Recepción de mercancía'],
   ['ubicaciones', 'Ubicaciones', 'Ubicaciones'],
   ['existencias', 'Existencias', 'Existencias por ubicación'],
@@ -57,6 +59,7 @@ export default function App() {
   const title = NAV.find((n) => n[0] === route)![2];
   const operacion = ES_OPERACION.has(route);
   const views: Record<string, ReactNode> = {
+    bitacora: <ConSesion>{({ sucursal }) => <Bitacora key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     recepcion: <ConSesion>{({ sucursal }) => <Recepcion key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     ubicaciones: <ConSesion>{({ sucursal }) => <Ubicaciones key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     existencias: <ConSesion>{({ sucursal }) => <Existencias key={sucursal.id} sucursal={sucursal} />}</ConSesion>,

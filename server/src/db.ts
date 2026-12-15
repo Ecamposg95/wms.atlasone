@@ -114,6 +114,49 @@ const MIGRACIONES: string[] = [
   );
   CREATE INDEX ix_ajustes_branch ON ajustes_conciliacion (org_id, branch_id, created_at);
   `,
+  // 3: bitácora de bodega (tarjeta por persona y día). Un documento por lado
+  // de la tarjeta; cada uno es un movimiento en Atlas ONE.
+  `
+  CREATE TABLE bitacora_documentos (
+    id                   INTEGER PRIMARY KEY,
+    org_id               INTEGER NOT NULL,
+    branch_id            INTEGER NOT NULL,
+    folio                TEXT    NOT NULL,
+    clave                TEXT    NOT NULL,
+    lado                 TEXT    NOT NULL CHECK (lado IN ('ENTRADA', 'SALIDA')),
+    persona              TEXT    NOT NULL,
+    fecha                TEXT    NOT NULL,
+    tipo_salida          TEXT,
+    motivo               TEXT,
+    notas                TEXT,
+    estado               TEXT    NOT NULL,
+    atlas_movimiento_id  INTEGER,
+    atlas_folio          TEXT,
+    error                TEXT,
+    intentos             INTEGER NOT NULL DEFAULT 0,
+    sincronizando_desde  TEXT,
+    usuario_id           INTEGER,
+    usuario              TEXT,
+    autorizo             TEXT,
+    created_at           TEXT    NOT NULL,
+    aplicada_at          TEXT,
+    UNIQUE (org_id, clave, lado),
+    UNIQUE (org_id, folio)
+  );
+  CREATE INDEX ix_bitacora_dia ON bitacora_documentos (org_id, branch_id, fecha);
+  CREATE INDEX ix_bitacora_estado ON bitacora_documentos (org_id, branch_id, estado);
+
+  CREATE TABLE bitacora_lineas (
+    id            INTEGER PRIMARY KEY,
+    documento_id  INTEGER NOT NULL REFERENCES bitacora_documentos(id),
+    ubicacion_id  INTEGER REFERENCES ubicaciones(id),
+    variant_id    TEXT    NOT NULL,
+    sku           TEXT,
+    nombre        TEXT    NOT NULL,
+    cantidad_c    INTEGER NOT NULL CHECK (cantidad_c > 0)
+  );
+  CREATE INDEX ix_bitacora_lineas ON bitacora_lineas (documento_id);
+  `,
 ];
 
 export type Db = DatabaseSync;
