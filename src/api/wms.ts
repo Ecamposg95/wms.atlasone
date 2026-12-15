@@ -33,6 +33,9 @@ export interface Ubicacion {
   activa: boolean;
   piezas: number;
 }
+export interface ElementoPlano { tipo: 'estante' | 'escalera' | 'escritorio' | 'referencia'; codigo: string; x: number; y: number; w: number; h: number }
+export interface PlantaPlano { codigo: string; nombre: string; elementos: ElementoPlano[] }
+export interface Plano { branch_id: number; plantas: PlantaPlano[]; actualizado_por: string | null; updated_at: string | null }
 export interface LineaRecepcion {
   variant_id: string;
   sku: string | null;
@@ -365,6 +368,8 @@ export const api = {
     pedir<{ access_token: string; organization: { id: number; name: string } | null }>('POST', '/auth/login', { username, pin }),
   sesion: () => pedir<Sesion>('GET', '/sesion'),
   catalogo: (branch_id: number, q: string) => pedir<Variante[]>('GET', `/catalogo${qs({ branch_id, q })}`),
+  plano: (branch_id: number) => pedir<Plano>('GET', `/plano${qs({ branch_id })}`),
+  guardarPlano: (branch_id: number, plantas: PlantaPlano[]) => pedir<Plano>('PUT', '/plano', { branch_id, plantas }),
   ubicaciones: (branch_id: number, activas = false) => pedir<Ubicacion[]>('GET', `/ubicaciones${qs({ branch_id, activas: activas ? 1 : undefined })}`),
   crearUbicacion: (u: { branch_id: number; zona: string; rack?: string; nivel?: string; posicion?: string; tipo: string; codigo?: string }) =>
     pedir<Ubicacion>('POST', '/ubicaciones', u),

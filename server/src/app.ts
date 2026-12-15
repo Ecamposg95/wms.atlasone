@@ -18,6 +18,7 @@ import * as reacomodos from './reacomodos.ts';
 import * as recepciones from './recepciones.ts';
 import * as traspasos from './traspasos.ts';
 import * as lectorEtiquetas from './lector-etiquetas.ts';
+import * as planos from './planos.ts';
 import * as ubicaciones from './ubicaciones.ts';
 
 /** La API del WMS. Todo bajo `/api`; el frontend habla solo con ella. */
@@ -90,6 +91,10 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
   });
 
   // ── Ubicaciones (propias del WMS) ────────────────────────────────────────
+  // ── Croquis de la bodega ─────────────────────────────────────────────────
+  app.get('/plano', (c) => c.json(planos.obtener(db, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'))));
+  app.put('/plano', async (c) => c.json(planos.guardar(db, c.get('ctx'), planos.PlanoIn.parse(await cuerpo(c)))));
+
   app.get('/ubicaciones', (c) =>
     c.json(ubicaciones.listar(db, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'), c.req.query('activas') === '1')),
   );

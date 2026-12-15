@@ -15,6 +15,7 @@ import { Reacomodo } from './operacion/reacomodo';
 import { BotonTema } from './operacion/tema';
 import { Traspasos } from './operacion/traspasos';
 import { Existencias, Inventario, Recepcion, Ubicaciones } from './operacion/vistas';
+import { PlanoBodega } from './operacion/plano';
 const Bodega3D = lazy(() => import('./operacion/bodega3d'));
 import { CycleCounts, DigitalTwin, Exceptions, Fleet, Inventory, Overview, Rfid, SettingsView } from './views/views';
 
@@ -32,6 +33,7 @@ const GRUPOS = [
   ['Inventario', [
     ['productos', 'Productos', 'Catálogo de productos'],
     ['inventario', 'Inventario', 'Inventario de productos'],
+    ['plano', 'Plano', 'Plano de la bodega'],
     ['bodega3d', 'Bodega 3D', 'Bodega en 3D'],
     ['existencias', 'Por ubicación', 'Existencias por ubicación'],
     ['historial', 'Historial', 'Historial de movimientos'],
@@ -105,6 +107,7 @@ export default function App() {
     inventario: <ConSesion>{({ sucursal }) => <Inventario key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     ubicaciones: <ConSesion>{({ sucursal }) => <Ubicaciones key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     existencias: <ConSesion>{({ sucursal }) => <Existencias key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
+    plano: <ConSesion>{({ sucursal }) => <PlanoBodega key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     bodega3d: <ConSesion>{({ sucursal }) => <Suspense fallback={<p className="empty">Cargando la bodega…</p>}><Bodega3D key={sucursal.id} sucursal={sucursal} /></Suspense>}</ConSesion>,
     escaner: <ConSesion>{({ sucursal }) => <Escaner key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     etiquetas: <ConSesion>{({ sucursal }) => <Etiquetas key={sucursal.id} sucursal={sucursal} />}</ConSesion>,

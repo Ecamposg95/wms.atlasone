@@ -277,6 +277,17 @@ const MIGRACIONES: string[] = [
     UNIQUE (conteo_id, variant_id)
   );
   `,
+  // 10: croquis de la bodega por sucursal (plantas, estantes y referencias), como JSON.
+  `
+  CREATE TABLE planos (
+    org_id          INTEGER NOT NULL,
+    branch_id       INTEGER NOT NULL,
+    datos           TEXT    NOT NULL,
+    actualizado_por TEXT    NOT NULL,
+    updated_at      TEXT    NOT NULL,
+    PRIMARY KEY (org_id, branch_id)
+  );
+  `,
 ];
 
 export type Db = DatabaseSync;

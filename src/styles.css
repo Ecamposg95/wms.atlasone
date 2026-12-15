@@ -469,3 +469,49 @@ form > .form-row { margin-top: 12px; }
 .et-pie { display: flex; justify-content: space-between; gap: 2mm; letter-spacing: 0; }
 .et-pie span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .form-row.lectura { margin-bottom: 14px; align-items: center; }
+
+/* Plano de la bodega (croquis sin escala). */
+.plano { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.pl-plantas > * { min-width: 0; }
+.pl-plantas { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+.pl-dibujo { display: block; max-width: 100%; height: auto; margin: 4px auto 0; touch-action: pan-y; user-select: none; }
+.pl-dibujo.ed { touch-action: none; border-radius: 10px; background: var(--dax-well); }
+.pl-linea { fill: none; stroke: var(--dax-rule); stroke-width: 0.08; }
+.pl-raya { stroke: var(--dax-faint); stroke-width: 0.18; opacity: 0.55; }
+.pl-encima { pointer-events: none; stroke: none; }
+.pl-el rect { stroke-width: 0.25; stroke: var(--dax-lavanda); fill: var(--dax-b3d-vacio); }
+.pl-el[role='button'] { cursor: pointer; outline: none; }
+.pl-dibujo.ed .pl-el { cursor: grab; }
+.pl-el.sin rect { stroke-dasharray: 1 0.7; fill: var(--dax-surface); stroke: var(--dax-faint); }
+.pl-el.poco rect { fill: var(--dax-b3d-poco); }
+.pl-el.mucho rect { fill: var(--dax-b3d-mucho); stroke: var(--dax-b3d-mucho); }
+.pl-el.escalera rect { fill: var(--dax-surface); stroke: var(--dax-faint); }
+.pl-el.escritorio rect, .pl-el.referencia rect { fill: var(--dax-ember-wash); stroke: var(--dax-ember); stroke-opacity: 0.45; }
+.pl-el.sel > rect:first-of-type, .pl-el:focus-visible > rect:first-of-type { stroke: var(--dax-ember); stroke-width: 0.55; stroke-dasharray: none; }
+.pl-codigo { font-family: var(--dax-mono); font-weight: 500; fill: var(--dax-ink); pointer-events: none; }
+.pl-detalle { font-family: var(--dax-f); fill: var(--dax-muted); pointer-events: none; }
+.pl-el.mucho .pl-codigo, .pl-el.mucho .pl-detalle { fill: var(--dax-surface); }
+.pl-el.escalera .pl-codigo, .pl-el.escritorio .pl-codigo, .pl-el.referencia .pl-codigo { font-family: var(--dax-f); font-weight: 400; fill: var(--dax-muted); paint-order: stroke; stroke: var(--dax-surface); stroke-width: 0.5; }
+.pl-el.escritorio .pl-codigo, .pl-el.referencia .pl-codigo { stroke: none; fill: var(--dax-ember-text); }
+.pl-el rect.pl-asa { fill: var(--dax-ember); stroke: var(--dax-surface); stroke-width: 0.25; stroke-dasharray: none; cursor: nwse-resize; }
+.pl-leyenda { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--dax-muted); margin-top: 6px; }
+.pl-leyenda span { display: inline-flex; align-items: center; gap: 7px; }
+.pl-m { width: 16px; height: 12px; border-radius: 3px; border: 1px solid var(--dax-lavanda); background: var(--dax-b3d-vacio); }
+.pl-m.sin { border-style: dashed; border-color: var(--dax-faint); background: var(--dax-surface); }
+.pl-m.poco { background: var(--dax-b3d-poco); }
+.pl-m.mucho { background: var(--dax-b3d-mucho); border-color: var(--dax-b3d-mucho); }
+.pl-planta-ed { margin-bottom: 10px; align-items: end; }
+table.pl-frente { width: auto; border-collapse: separate; border-spacing: 6px; }
+table.pl-frente th { font-family: var(--dax-mono); font-weight: 400; font-size: 12px; color: var(--dax-faint); padding: 0 6px 0 0; border: 0; text-align: right; }
+table.pl-frente td { padding: 0; border: 0; }
+.pl-celda { display: grid; gap: 2px; justify-items: center; min-width: 64px; min-height: 52px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--dax-rule); background: var(--dax-b3d-vacio); color: var(--dax-ink); font: inherit; cursor: pointer; }
+.pl-celda span { font-size: 11px; color: var(--dax-faint); }
+.pl-celda b { font-weight: 500; font-size: 16px; }
+.pl-celda.llena { background: var(--dax-b3d-poco); border-color: var(--dax-lavanda); }
+.pl-celda.on { outline: 2px solid var(--dax-ember); outline-offset: 1px; }
+.pl-celda.inactiva { opacity: 0.5; }
+.pl-celda.hueco { border-style: dashed; background: none; cursor: default; }
+.pl-contenido { margin-top: 12px; }
+.pl-lista { list-style: none; margin: 0; padding: 0; }
+.pl-lista li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--dax-rule); }
+.pl-lista b { font-weight: 500; font-family: var(--dax-mono); }
