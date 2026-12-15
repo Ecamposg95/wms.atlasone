@@ -31,6 +31,11 @@ export function atlasFalso() {
     /** Fallas programadas: la próxima llamada a `aplicar` responde 500; con `aplicarYFallar` también suma. */
     fallarAplicar: 0,
     aplicarYFallar: 0,
+    /** Kardex de `/inventory/adjust`, el más reciente al final. */
+    kardex: [] as { id: number; branch_id: number; variant_id: string; movement_type: string; qty_change: string; qty_after: string; reference: string; notes?: string; user_name: string }[],
+    /** La próxima llamada a `/inventory/adjust` responde 500 sin ajustar; con `ajustarYFallar` ajusta y responde 502. */
+    fallarAjuste: 0,
+    ajustarYFallar: 0,
   };
 
   const quien = (auth?: string) => {
@@ -82,6 +87,48 @@ export function atlasFalso() {
   app.get('/products/variants/search', (c) => {
     const q = (c.req.query('q') ?? '').toLowerCase();
     return c.json(variantes.filter((v) => v.sku.toLowerCase().includes(q) || v.product_name.toLowerCase().includes(q)).map((v) => ({ ...v, packaging_units: [] })));
+  });
+
+  // Igual que app/routers/inventory.py: sin candado de rol propio (el bodeguero ya
+  // quedó fuera por confinado); quien no es administración o dueño ajusta SU sucursal.
+  const esAdmin = (u: { role: string }) => ['ADMINISTRADOR', 'DUEÑO'].includes(u.role);
+  app.post('/inventory/adjust', async (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    const b = await c.req.json<{ variant_id: string; quantity: string; reason: string; notes?: string; branch_id?: number }>();
+    if (!variantes.some((v) => v.id === b.variant_id)) return c.json({ detail: 'Producto no encontrado' }, 404);
+    const branch = esAdmin(u) ? (b.branch_id ?? u.branch_id) : u.branch_id;
+    if (!branch) return c.json({ detail: 'Tu usuario no tiene sucursal asignada' }, 403);
+    if (!sucursales.some((s) => s.id === branch)) return c.json({ detail: 'Sucursal no encontrada' }, 404);
+    if (estado.fallarAjuste > 0) {
+      estado.fallarAjuste--;
+      return c.json({ detail: 'Error interno' }, 500);
+    }
+    const k = `${branch}:${b.variant_id}`;
+    const antes = estado.existencia.get(k) ?? 0;
+    const cambio = Number(b.quantity);
+    if (cambio < 0 && antes + cambio < 0) return c.json({ detail: 'Stock insuficiente para realizar este ajuste.' }, 400);
+    estado.existencia.set(k, antes + cambio);
+    const m = {
+      id: estado.kardex.length + 1, branch_id: branch, variant_id: b.variant_id, movement_type: cambio > 0 ? 'ADJUSTMENT_IN' : 'ADJUSTMENT_OUT',
+      qty_change: String(cambio), qty_after: String(antes + cambio), reference: b.reason, notes: b.notes, user_name: u.username,
+    };
+    estado.kardex.push(m);
+    if (estado.ajustarYFallar > 0) {
+      estado.ajustarYFallar--;
+      return c.json({ detail: 'Se cortó la respuesta' }, 502);
+    }
+    return c.json({ id: m.id, movement_type: m.movement_type, qty_change: m.qty_change, qty_after: m.qty_after, reference: m.reference, created_at: new Date().toISOString(), user_name: m.user_name });
+  });
+  app.get('/inventory/kardex/:variant', (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    const branch = esAdmin(u) && c.req.query('branch_id') ? Number(c.req.query('branch_id')) : u.branch_id;
+    return c.json(
+      estado.kardex
+        .filter((m) => m.variant_id === c.req.param('variant') && m.branch_id === branch)
+        .reverse()
+        .slice(0, 100)
+        .map((m) => ({ id: m.id, movement_type: m.movement_type, qty_change: m.qty_change, qty_after: m.qty_after, reference: m.reference, created_at: new Date().toISOString(), user_name: m.user_name })),
+    );
   });
 
   const SALIDAS = ['USO_INTERNO', 'MERMA', 'DEVOLUCION_PROVEEDOR'];

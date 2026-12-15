@@ -8,6 +8,7 @@ import type { Db } from './db.ts';
 import * as bitacora from './bitacora.ts';
 import * as conciliacion from './conciliacion.ts';
 import * as existencias from './existencias.ts';
+import * as ajustesAtlas from './ajustes-atlas.ts';
 import * as conteos from './conteos.ts';
 import * as personal from './personal.ts';
 import * as movimientos from './movimientos.ts';
@@ -178,6 +179,14 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
   app.post('/conteos/:id/reabrir', (c) => c.json(conteos.reabrir(db, c.get('ctx'), idDe(c))));
   app.post('/conteos/:id/cancelar', (c) => c.json(conteos.cancelar(db, c.get('ctx'), idDe(c))));
   app.post('/conteos/:id/aplicar', (c) => c.json(conteos.aplicar(db, c.get('ctx'), idDe(c))));
+  // Ajuste de Atlas ONE con lo que encontró el conteo: solo administración y dueño.
+  app.get('/conteos/:id/ajuste-atlas', async (c) => c.json(await ajustesAtlas.propuesta(db, atlas, c.get('ctx'), idDe(c))));
+  app.post('/conteos/:id/ajuste-atlas', async (c) =>
+    c.json(await ajustesAtlas.ajustar(db, atlas, c.get('ctx'), idDe(c), ajustesAtlas.AjustarIn.parse(await cuerpo(c)))),
+  );
+  app.post('/conteos/:id/ajuste-atlas/verificar', async (c) =>
+    c.json(await ajustesAtlas.verificar(db, atlas, c.get('ctx'), idDe(c), ajustesAtlas.VerificarIn.parse(await cuerpo(c)))),
+  );
 
   // ── Traspasos entre sucursales (el documento vive en Atlas ONE) ──────────
   app.get('/traspasos', async (c) => c.json(await traspasos.listar(atlas, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'))));

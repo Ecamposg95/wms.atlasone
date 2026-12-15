@@ -255,6 +255,28 @@ const MIGRACIONES: string[] = [
     PRIMARY KEY (org_id, atlas_id, lado)
   );
   `,
+  // 9: ajustes de existencia mandados a Atlas ONE desde un conteo (uno por conteo y producto).
+  `
+  CREATE TABLE conteo_ajustes_atlas (
+    id              INTEGER PRIMARY KEY,
+    org_id          INTEGER NOT NULL,
+    branch_id       INTEGER NOT NULL,
+    conteo_id       INTEGER NOT NULL REFERENCES conteos (id),
+    variant_id      TEXT    NOT NULL,
+    sku             TEXT,
+    nombre          TEXT    NOT NULL,
+    cantidad_c      INTEGER NOT NULL,
+    estado          TEXT    NOT NULL CHECK (estado IN ('ENVIANDO', 'HECHO')),
+    referencia      TEXT    NOT NULL,
+    atlas_mov_id    INTEGER,
+    atlas_despues_c INTEGER,
+    detalle         TEXT,
+    usuario         TEXT    NOT NULL,
+    created_at      TEXT    NOT NULL,
+    hecho_at        TEXT,
+    UNIQUE (conteo_id, variant_id)
+  );
+  `,
 ];
 
 export type Db = DatabaseSync;

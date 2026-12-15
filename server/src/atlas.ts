@@ -9,8 +9,8 @@
  * Solo se usan rutas que el rol BODEGUERO tiene abiertas
  * (atlas-one/app/core/security/rol_confinado.py): `/api/auth`,
  * `/api/users/me` y `/api/bodegas`. Cualquier otra le responde 403.
- * La única excepción es `usuarios()`, que solo se llama con sesión de
- * administración o dueño (ver personal.ts).
+ * Las excepciones solo se llaman con sesión de administración o dueño:
+ * `usuarios()` (ver personal.ts) y `ajustar()` / `kardex()` (ver ajustes-atlas.ts).
  */
 
 export class AtlasError extends Error {
@@ -115,6 +115,17 @@ export interface Salida {
   motivo: string;
   notas?: string | null;
   lineas: { variant_id: string; cantidad: string }[];
+}
+
+/** Renglón del kardex de Atlas ONE (`MovementRead`). */
+export interface AtlasKardex {
+  id: number;
+  movement_type: string;
+  qty_change: string | number;
+  qty_after: string | number;
+  reference: string | null;
+  created_at: string;
+  user_name: string;
 }
 
 type Fetch = typeof fetch;
@@ -281,6 +292,20 @@ export class AtlasClient {
   /** Aclara las diferencias. Solo gerente, administrador o dueño. */
   resolverTraspaso(s: Sesion, id: number, lineas: { linea_id: number; resolucion: string }[], nota: string | null) {
     return this.json<AtlasTraspaso>(`/bodegas/movimientos/${id}/resolver`, s, 'POST', { lineas, nota });
+  }
+
+  /**
+   * Entrada (+) o salida (−) manual en el kardex de Atlas ONE. NO es idempotente:
+   * quien llama debe garantizar que no se repite (ver ajustes-atlas.ts).
+   * Solo con sesión de administración o dueño.
+   */
+  ajustar(s: Sesion, a: { variant_id: string; branch_id: number; quantity: string; reason: string; notes: string }) {
+    return this.json<AtlasKardex>('/inventory/adjust', s, 'POST', a);
+  }
+
+  /** Últimos 100 movimientos del producto en la sucursal. Solo administración o dueño eligen sucursal. */
+  kardex(s: Sesion, variantId: string, branchId: number) {
+    return this.pedir<AtlasKardex[]>(`/inventory/kardex/${encodeURIComponent(variantId)}?branch_id=${branchId}`, { sesion: s });
   }
 
   movimiento(s: Sesion, movimientoId: number) {

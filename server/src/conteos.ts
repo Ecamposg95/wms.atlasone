@@ -37,7 +37,7 @@ export const ContarIn = z.object({
 
 type Fila = Record<string, unknown>;
 
-function buscar(db: Db, ctx: Contexto, id: number) {
+export function buscar(db: Db, ctx: Contexto, id: number) {
   const c = db.prepare('SELECT * FROM conteos WHERE id = ? AND org_id = ?').get(id, ctx.sesion.orgId) as Fila | undefined;
   if (!c) throw new HttpError(404, 'Conteo no encontrado.');
   exigirSucursal(ctx, c.branch_id as number);
