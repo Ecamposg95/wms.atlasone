@@ -181,3 +181,33 @@
   .login-velo i, .login-boton, .login-campo input { transition: none; }
   .login-boton__giro { animation-duration: 2s; }
 }
+
+/* ── Tema oscuro (Horizon): luz ember con contraluz índigo sobre negro ── */
+:root[data-tema='oscuro'] .login {
+  --lg-niebla: #050505;
+  --lg-tinta: #F5F2EE;
+  --lg-muted: #A8A29A;
+  --lg-faint: #8A837B;
+  --lg-ember-text: #FF7A36;
+  --lg-indigo: #5B58B8;
+  --lg-linea: rgba(255, 255, 255, .14);
+  --lg-vidrio: rgba(18, 17, 16, .72);
+  --lg-error: #FF8A7A;
+}
+:root[data-tema='oscuro'] .login-velo i:nth-child(1) { background: radial-gradient(40% 50% at 55% 40%, rgba(91, 88, 184, .5), rgba(91, 88, 184, .22) 55%, rgba(91, 88, 184, 0) 80%); }
+:root[data-tema='oscuro'] .login-velo i:nth-child(2) { background: radial-gradient(45% 50% at 50% 50%, rgba(255, 106, 31, .55), rgba(122, 36, 10, .35) 50%, rgba(255, 106, 31, 0) 75%); }
+:root[data-tema='oscuro'] .login-velo i:nth-child(3) { opacity: 0; }
+:root[data-tema='oscuro'] .login-form { border-color: rgba(255, 255, 255, .12); box-shadow: 0 24px 60px rgba(0, 0, 0, .5); }
+:root[data-tema='oscuro'] .login-campo input { background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .2); }
+:root[data-tema='oscuro'] .login-campo input:hover { border-color: rgba(255, 255, 255, .4); }
+:root[data-tema='oscuro'] .login-boton { color: #050505; }
+:root[data-tema='oscuro'] .login-boton:hover:not(:disabled), :root[data-tema='oscuro'] .login.is-listo .login-boton { color: #F4F4F8; }
+:root[data-tema='oscuro'] .login-boton__giro { border-color: rgba(5, 5, 5, .25); border-top-color: #050505; }
+:root[data-tema='oscuro'] .login-caja--v rect { fill: rgba(255, 255, 255, .06); stroke: rgba(255, 255, 255, .22); }
+:root[data-tema='oscuro'] .login-caja--v line { stroke: rgba(255, 255, 255, .22); }
+:root[data-tema='oscuro'] .login-caja--l rect { fill: rgba(154, 166, 224, .4); stroke: rgba(154, 166, 224, .5); }
+:root[data-tema='oscuro'] .login-caja--l line { stroke: rgba(154, 166, 224, .5); }
+:root[data-tema='oscuro'] .login-rack__etiqueta rect { fill: #121110; stroke: rgba(255, 255, 255, .25); }
+.login-tema { position: absolute; top: 18px; right: 18px; z-index: 2; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 12px; background: none; color: var(--lg-muted); cursor: pointer; }
+.login-tema:hover { color: var(--lg-tinta); background: var(--lg-linea); }
+.login-tema svg { width: 20px; height: 20px; }

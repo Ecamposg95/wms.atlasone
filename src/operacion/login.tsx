@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useSesion } from './sesion';
 import './login.css';
+import { BotonTema } from './tema';
 
 /*
  * Login propio del WMS. Misma marca que el resto de Atlas ONE (tema Niebla:
@@ -115,6 +116,7 @@ export function Login() {
     <div className={`login${listo ? ' is-listo' : ''}`}>
       <div className="login-velo" aria-hidden="true"><i /><i /><i /></div>
       <div className="login-grano" aria-hidden="true" />
+      <BotonTema className="login-tema" />
 
       <div className="login-marco">
         <main className="login-columna">
