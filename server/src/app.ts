@@ -187,7 +187,7 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
   });
   app.get('/traspasos/:id', async (c) => c.json(await traspasos.obtener(atlas, c.get('ctx'), idDe(c))));
   app.post('/traspasos/:id/recibir', async (c) =>
-    c.json(await traspasos.recibir(atlas, c.get('ctx'), idDe(c), traspasos.RecibirIn.parse(await cuerpo(c)))),
+    c.json(await traspasos.recibir(db, atlas, c.get('ctx'), idDe(c), traspasos.RecibirIn.parse(await cuerpo(c)))),
   );
   app.post('/traspasos/:id/resolver', async (c) =>
     c.json(await traspasos.resolver(atlas, c.get('ctx'), idDe(c), traspasos.ResolverIn.parse(await cuerpo(c)))),

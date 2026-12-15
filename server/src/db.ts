@@ -245,6 +245,16 @@ const MIGRACIONES: string[] = [
   );
   CREATE INDEX ix_reacomodo_lineas ON reacomodo_lineas (reacomodo_id);
   `,
+  // 8: marca de que las ubicaciones de un traspaso ya se movieron (una vez por lado).
+  `
+  CREATE TABLE traspasos_ubicaciones (
+    org_id      INTEGER NOT NULL,
+    atlas_id    INTEGER NOT NULL,
+    lado        TEXT    NOT NULL CHECK (lado IN ('ENVIO', 'RECIBO')),
+    created_at  TEXT    NOT NULL,
+    PRIMARY KEY (org_id, atlas_id, lado)
+  );
+  `,
 ];
 
 export type Db = DatabaseSync;
