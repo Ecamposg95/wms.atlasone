@@ -3,18 +3,17 @@ import { createPortal } from 'react-dom';
 import { api, type ProductoInventario, type Sucursal, type Ubicacion } from '../api/wms';
 import { Card } from '../components/ui';
 import { barras } from './code128';
+import { AGENTE, agente, COLA_VALIDA, guardarImpresora, leerImpresora, type Impresora } from './impresora';
+import { descripcion, EtiquetaNoCabe, LIMITES, normalizar, zplAlineacion, zplGuardar, zplLote, zplPrueba, type Papel } from './zpl';
 
 /**
  * Etiquetas propias del WMS: de producto (nombre, talla, color y código de
  * barras) y de ubicación. No llevan precio ni usan el módulo de etiquetas de
- * Atlas ONE, así que las imprime cualquier rol de bodega. Salen por la
- * impresión del navegador, con la hoja del tamaño de la etiqueta.
+ * Atlas ONE, así que las imprime cualquier rol de bodega. Salen en ZPL directo
+ * a la Zebra por el Agente de Impresión de Atlas ONE, o por la impresión del
+ * navegador; la impresora y el rollo se configuran por computadora.
  */
-const TAMANOS = [
-  { id: '51x25', nombre: '51 × 25 mm', w: 51, h: 25 },
-  { id: '76x51', nombre: '76 × 51 mm', w: 76, h: 51 },
-  { id: '100x50', nombre: '100 × 50 mm', w: 100, h: 50 },
-] as const;
+const ROLLOS = [[51, 25], [51, 51], [76, 51], [100, 50], [100, 150]] as const;
 const MAX = 1000;
 const num = (n: number) => n.toLocaleString('es-MX');
 
@@ -50,7 +49,11 @@ function Hoja({ e }: { e: Etiqueta }) {
 
 export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
   const [tipo, setTipo] = useState<'productos' | 'ubicaciones'>('productos');
-  const [tam, setTam] = useState<(typeof TAMANOS)[number]>(TAMANOS[0]);
+  const [imp, setImp] = useState<Impresora>(leerImpresora);
+  const [configurando, setConfigurando] = useState(false);
+  const [estado, setEstado] = useState<{ tono: 'ok' | 'err'; texto: string } | null>(null);
+  const [imprimiendo, setImprimiendo] = useState(false);
+  const tam = { w: imp.papel.ancho_mm, h: imp.papel.alto_mm, nombre: `${imp.papel.ancho_mm} × ${imp.papel.alto_mm} mm` };
   const [productos, setProductos] = useState<{ p: ProductoInventario; copias: string }[]>([]);
   const [ubis, setUbis] = useState<Ubicacion[]>([]);
   const [alcance, setAlcance] = useState('');
@@ -79,6 +82,21 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
   }, [tipo, alcance, ubis, productos, sucursal.nombre]);
   const sinCodigo = tipo === 'productos' ? productos.filter(({ p }) => !p.barcode && !p.sku) : [];
   const demasiadas = etiquetas.length > MAX;
+
+  const imprimir = async () => {
+    setEstado(null);
+    if (imp.modo === 'navegador') return window.print();
+    if (!imp.cola) { setConfigurando(true); return setEstado({ tono: 'err', texto: 'Elige la impresora de etiquetas de esta computadora.' }); }
+    setImprimiendo(true);
+    try {
+      await agente.imprimir(imp.cola, zplLote(etiquetas, imp.papel));
+      setEstado({ tono: 'ok', texto: `${num(etiquetas.length)} ${etiquetas.length === 1 ? 'etiqueta enviada' : 'etiquetas enviadas'} a ${imp.cola}.` });
+    } catch (e) {
+      setEstado({ tono: 'err', texto: (e as Error).message });
+    } finally {
+      setImprimiendo(false);
+    }
+  };
 
   return (
     <>
@@ -138,26 +156,38 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
       </Card>
 
       <Card
+        title="Impresora de etiquetas"
+        right={<button className="btn" onClick={() => setConfigurando(!configurando)} aria-expanded={configurando}>{configurando ? 'Cerrar' : 'Configurar'}</button>}
+      >
+        <p className="muted">
+          {imp.modo === 'agente'
+            ? (imp.cola ? <>Zebra <b className="mono">{imp.cola}</b> por el Agente de Impresión</> : 'Agente de Impresión: falta elegir la impresora')
+            : 'Diálogo de impresión del navegador'}
+          {' · '}rollo de {descripcion(imp.papel)}
+        </p>
+        {configurando && <Configuracion imp={imp} onCambio={(i) => { setImp(i); guardarImpresora(i); }} />}
+      </Card>
+
+      <Card
         title={`Vista previa · ${num(etiquetas.length)} ${etiquetas.length === 1 ? 'etiqueta' : 'etiquetas'}`}
         right={
           <>
-            <label className="field">
-              <span className="sr">Tamaño</span>
-              <select aria-label="Tamaño" value={tam.id} onChange={(e) => setTam(TAMANOS.find((t) => t.id === e.target.value)!)}>
-                {TAMANOS.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
-              </select>
-            </label>
-            <button className="btn primary" disabled={!etiquetas.length || demasiadas} onClick={() => window.print()}>Imprimir</button>
+            <button className="btn primary" disabled={!etiquetas.length || demasiadas || imprimiendo} onClick={imprimir}>
+              {imprimiendo ? 'Enviando…' : imp.modo === 'agente' ? 'Imprimir en la Zebra' : 'Imprimir'}
+            </button>
           </>
         }
       >
         {demasiadas && <p className="err" role="alert">Son {num(etiquetas.length)} etiquetas; el máximo por impresión es {num(MAX)}.</p>}
+        {estado && <p className={estado.tono} role={estado.tono === 'err' ? 'alert' : 'status'}>{estado.texto}</p>}
         {!etiquetas.length && <p className="empty">Aquí verás las etiquetas antes de imprimir.</p>}
         {etiquetas.length > 0 && (
           <>
-            <p className="muted note">
-              En el diálogo de impresión elige la impresora de etiquetas, tamaño de papel {tam.nombre}, sin márgenes y escala 100%.
-            </p>
+            {imp.modo === 'navegador' && (
+              <p className="muted note">
+                En el diálogo de impresión elige la impresora de etiquetas, tamaño de papel {tam.nombre}, sin márgenes y escala 100%.
+              </p>
+            )}
             <div className="et-previa" style={{ '--et-w': `${tam.w}mm`, '--et-h': `${tam.h}mm` } as React.CSSProperties}>
               {etiquetas.slice(0, 12).map((e) => <Hoja key={e.clave} e={e} />)}
             </div>
@@ -220,6 +250,148 @@ function BuscarProducto({ sucursal, onElegir }: { sucursal: Sucursal; onElegir: 
         )}
       </label>
       {error && <p className="err" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+/** Impresora y rollo de esta computadora, con prueba y calibración. */
+function Configuracion({ imp, onCambio }: { imp: Impresora; onCambio: (i: Impresora) => void }) {
+  const [conexion, setConexion] = useState<'buscando' | 'si' | 'no'>('buscando');
+  const [colas, setColas] = useState<string[]>([]);
+  const [aviso, setAviso] = useState<{ tono: 'ok' | 'err'; texto: string } | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  // Los campos se escriben como texto y se validan al salir, para poder borrar y teclear.
+  const [campos, setCampos] = useState<Record<string, string>>({});
+  const p = imp.papel;
+  const papel = (cambio: Partial<Papel>) => onCambio({ ...imp, papel: normalizar({ ...p, ...cambio }) });
+
+  const buscar = async () => {
+    setConexion('buscando');
+    setAviso(null);
+    if (!(await agente.disponible())) return setConexion('no');
+    setConexion('si');
+    try {
+      setColas(await agente.impresoras());
+    } catch (e) {
+      setAviso({ tono: 'err', texto: (e as Error).message });
+    }
+  };
+  useEffect(() => {
+    if (imp.modo === 'agente') void buscar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imp.modo]);
+
+  const mandar = async (zpl: () => string, hecho: string) => {
+    if (!imp.cola) return setAviso({ tono: 'err', texto: 'Elige primero la impresora.' });
+    setOcupado(true);
+    setAviso(null);
+    try {
+      await agente.imprimir(imp.cola, zpl());
+      setAviso({ tono: 'ok', texto: hecho });
+    } catch (e) {
+      setAviso({ tono: 'err', texto: e instanceof EtiquetaNoCabe ? e.message : (e as Error).message });
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const numero = (clave: keyof Papel, etiqueta: string, ayuda: string, opcional = false) => (
+    <label className="field">
+      <span>{etiqueta}</span>
+      <input
+        inputMode="decimal" value={campos[clave] ?? (p[clave] ?? '')} placeholder={opcional ? 'La de la impresora' : undefined} title={ayuda}
+        onChange={(e) => setCampos({ ...campos, [clave]: e.target.value.replace(',', '.') })}
+        onBlur={() => {
+          if (campos[clave] === undefined) return;
+          papel({ [clave]: campos[clave] === '' ? (opcional ? null : p[clave]) : Number(campos[clave]) } as Partial<Papel>);
+          setCampos(({ [clave]: _, ...resto }) => resto);
+        }}
+      />
+      <small className="muted">{ayuda}</small>
+    </label>
+  );
+  const rollo = ROLLOS.find(([w, h]) => w === p.ancho_mm && h === p.alto_mm);
+  const colasVistas = imp.cola && !colas.includes(imp.cola) ? [imp.cola, ...colas] : colas;
+
+  return (
+    <div className="pila config-impresora">
+      <div className="form-grid">
+        <label className="field">
+          <span>Cómo se imprime</span>
+          <select value={imp.modo} onChange={(e) => onCambio({ ...imp, modo: e.target.value as Impresora['modo'] })}>
+            <option value="agente">Directo a la Zebra (Agente de Impresión de Atlas ONE)</option>
+            <option value="navegador">Diálogo de impresión del navegador</option>
+          </select>
+        </label>
+        {imp.modo === 'agente' && (
+          <label className="field">
+            <span>Impresora de etiquetas</span>
+            <select value={imp.cola} onChange={(e) => onCambio({ ...imp, cola: COLA_VALIDA.test(e.target.value) ? e.target.value : '' })} disabled={conexion !== 'si' && !imp.cola}>
+              <option value="">{conexion === 'buscando' ? 'Buscando impresoras…' : colas.length ? 'Elige la impresora…' : 'Sin impresoras detectadas'}</option>
+              {colasVistas.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+      {imp.modo === 'agente' && conexion === 'si' && <p className="ok" role="status">Agente de Impresión conectado · {colas.length} {colas.length === 1 ? 'impresora' : 'impresoras'} en esta computadora.</p>}
+      {imp.modo === 'agente' && conexion === 'no' && (
+        <div className="err" role="alert">
+          No hay conexión con el Agente de Impresión en esta computadora.
+          <ol>
+            <li>Abre el agente (el mismo que imprime los tickets de Atlas ONE).</li>
+            <li>Abre <a className="enlace" href={AGENTE} target="_blank" rel="noreferrer">{AGENTE}</a> una vez y acepta la advertencia del certificado.</li>
+            <li>El agente debe permitir este sitio (<span className="mono">{location.origin}</span>): se instala con <span className="mono">--origins</span>.</li>
+          </ol>
+          <button className="btn" onClick={buscar}>Reintentar</button>
+        </div>
+      )}
+
+      <div className="form-grid">
+        <label className="field">
+          <span>Rollo</span>
+          <select value={rollo ? rollo.join('x') : 'otro'} onChange={(e) => { if (e.target.value !== 'otro') { const [w, h] = e.target.value.split('x').map(Number); papel({ ancho_mm: w, alto_mm: h }); } }}>
+            {ROLLOS.map(([w, h]) => <option key={`${w}x${h}`} value={`${w}x${h}`}>{w} × {h} mm</option>)}
+            <option value="otro">Otra medida</option>
+          </select>
+        </label>
+        {numero('ancho_mm', 'Ancho (mm)', `De ${LIMITES.ancho[0]} a ${LIMITES.ancho[1]}`)}
+        {numero('alto_mm', 'Alto (mm)', `De ${LIMITES.alto[0]} a ${LIMITES.alto[1]}`)}
+        {imp.modo === 'agente' && (
+          <>
+            <label className="field">
+              <span>Resolución</span>
+              <select value={p.dpi} onChange={(e) => papel({ dpi: Number(e.target.value) as 203 | 300 })}>
+                <option value={203}>203 dpi (la más común)</option>
+                <option value={300}>300 dpi</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Tipo de rollo</span>
+              <select value={p.medio} onChange={(e) => papel({ medio: e.target.value as Papel['medio'] })}>
+                <option value="gap">Etiquetas con separación</option>
+                <option value="marca">Con marca negra</option>
+                <option value="continuo">Continuo</option>
+              </select>
+            </label>
+            {numero('dx', 'Mover a la derecha (puntos)', 'Negativo mueve a la izquierda')}
+            {numero('dy', 'Mover hacia abajo (puntos)', 'Negativo mueve hacia arriba')}
+            {numero('tono', 'Tono', `De ${LIMITES.tono[0]} a ${LIMITES.tono[1]}; más alto, más oscuro`, true)}
+            {numero('velocidad', 'Velocidad', `De ${LIMITES.velocidad[0]} a ${LIMITES.velocidad[1]} pulgadas por segundo`, true)}
+          </>
+        )}
+      </div>
+
+      {imp.modo === 'agente' && (
+        <>
+          <div className="form-row">
+            <button className="btn" disabled={ocupado} onClick={() => mandar(() => zplPrueba(p), 'Etiqueta de prueba enviada.')}>Etiqueta de prueba</button>
+            <button className="btn" disabled={ocupado} onClick={() => mandar(() => zplAlineacion(p), 'Etiqueta de alineación enviada: el marco debe salir completo y al borde.')}>Probar alineación</button>
+            <button className="btn" disabled={ocupado} onClick={() => window.confirm('Se guardará en la Zebra el tamaño, el tipo de rollo y el desplazamiento. ¿Continuar?') && mandar(() => zplGuardar(p), 'Medidas guardadas en la impresora.')}>Guardar medidas en la Zebra</button>
+          </div>
+          <p className="muted note">Si el marco de alineación sale cortado o corrido, ajusta el desplazamiento o las medidas y vuelve a probar. Esta configuración se guarda en esta computadora.</p>
+        </>
+      )}
+      {aviso && <p className={aviso.tono} role={aviso.tono === 'err' ? 'alert' : 'status'}>{aviso.texto}</p>}
     </div>
   );
 }
