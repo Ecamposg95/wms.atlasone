@@ -1,0 +1,439 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, type Existencia, type Sucursal, type Ubicacion } from '../api/wms';
+import { Card, Icon } from '../components/ui';
+
+/**
+ * Bodega en 3D: cada ubicación es una caja, acomodada por zona, rack, nivel y
+ * posición. El color dice cuántas piezas tiene. Se dibuja en un canvas 2D con
+ * proyección propia (sin WebGL ni librerías) para que corra en cualquier
+ * computadora o teléfono de la bodega.
+ */
+
+const ALTO = 0.8;
+const FONDO = 1;
+const PASO = 2.4; // de un rack al siguiente (rack + pasillo)
+const HOLGURA = 0.05;
+const num = (n: number) => n.toLocaleString('es-MX', { maximumFractionDigits: 2 });
+const natural = (a: string, b: string) => a.localeCompare(b, 'es', { numeric: true });
+
+interface Caja { u: Ubicacion; x: number; y: number; z: number; h: number; nivel: number }
+interface Piso { zona: string; x0: number; x1: number; z0: number; z1: number }
+interface Rotulo { texto: string; x: number; z: number }
+type Punto = [number, number];
+
+/** Acomoda las ubicaciones en el espacio: zonas a lo ancho, racks hacia el fondo, niveles hacia arriba. */
+function armar(ubis: Ubicacion[]) {
+  const cajas: Caja[] = [];
+  const pisos: Piso[] = [];
+  const rotulos: Rotulo[] = [];
+  let x0 = 0;
+  let niveles = 0;
+  for (const zona of [...new Set(ubis.map((u) => u.zona))].sort(natural)) {
+    const deZona = ubis.filter((u) => u.zona === zona);
+    const enRack = deZona.filter((u) => u.rack && u.nivel && u.posicion);
+    const sueltas = deZona.filter((u) => !(u.rack && u.nivel && u.posicion));
+    const racks = [...new Set(enRack.map((u) => u.rack!))].sort(natural);
+    const posiciones = [...new Set(enRack.map((u) => u.posicion!))].sort(natural);
+    const nivs = [...new Set(enRack.map((u) => u.nivel!))].sort(natural);
+    niveles = Math.max(niveles, nivs.length);
+    const ancho = Math.max(posiciones.length, Math.min(sueltas.length, 6), 2);
+    // El rack 01 queda al frente.
+    const zRack = (i: number) => (racks.length - 1 - i) * PASO;
+    for (const u of enRack)
+      cajas.push({ u, x: x0 + posiciones.indexOf(u.posicion!), y: nivs.indexOf(u.nivel!) * ALTO, z: zRack(racks.indexOf(u.rack!)), h: ALTO, nivel: nivs.indexOf(u.nivel!) + 1 });
+    racks.forEach((r, i) => rotulos.push({ texto: `Rack ${r}`, x: x0 - 0.35, z: zRack(i) + FONDO / 2 }));
+    // Piso, recepción y demás sin rack: losas al frente.
+    const zFrente = Math.max(racks.length, 0) * PASO;
+    sueltas.forEach((u, i) => cajas.push({ u, x: x0 + (i % ancho), y: 0, z: zFrente + Math.floor(i / ancho) * 1.3, h: 0.28, nivel: 0 }));
+    const filas = Math.ceil(sueltas.length / ancho);
+    const z1 = filas ? zFrente + (filas - 1) * 1.3 + FONDO : (racks.length - 1) * PASO + FONDO;
+    pisos.push({ zona, x0: x0 - 0.6, x1: x0 + ancho + 0.6, z0: -0.6, z1: z1 + 0.6 });
+    x0 += ancho + 3;
+  }
+  let max = { x: 1, y: 1, z: 1 }, min = { x: 0, z: 0 };
+  for (const p of pisos) {
+    max = { x: Math.max(max.x, p.x1), y: Math.max(max.y, niveles * ALTO), z: Math.max(max.z, p.z1) };
+    min = { x: Math.min(min.x, p.x0), z: Math.min(min.z, p.z0) };
+  }
+  const centro = { x: (min.x + max.x) / 2, y: max.y / 2, z: (min.z + max.z) / 2 };
+  const radio = Math.hypot(max.x - min.x, max.y, max.z - min.z) / 2;
+  return { cajas, pisos, rotulos, niveles, centro, radio };
+}
+
+type Rgb = [number, number, number];
+const mezcla = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const css = (c: Rgb, sombra = 1, alfa = 1) => `rgba(${Math.round(c[0] * sombra)},${Math.round(c[1] * sombra)},${Math.round(c[2] * sombra)},${alfa})`;
+const CLARO: Rgb = [214, 218, 242];
+const INDIGO: Rgb = [46, 43, 95];
+const EMBER: Rgb = [242, 98, 42];
+const VACIO: Rgb = [244, 244, 249];
+
+function dentro(p: Punto, poli: Punto[]) {
+  let d = false;
+  for (let i = 0, j = poli.length - 1; i < poli.length; j = i++) {
+    const [xi, yi] = poli[i], [xj, yj] = poli[j];
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) d = !d;
+  }
+  return d;
+}
+
+const CAMARA = { yaw: 0.62, pitch: 0.5, zoom: 1, px: 0, py: 0 };
+
+export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
+  const [ubis, setUbis] = useState<Ubicacion[] | null>(null);
+  const [error, setError] = useState('');
+  const [sel, setSel] = useState<number | null>(null);
+  const [nivel, setNivel] = useState(0);
+  const [q, setQ] = useState('');
+  const [halladas, setHalladas] = useState<Set<number> | null>(null);
+  const [sobre, setSobre] = useState<{ u: Ubicacion; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    api.ubicaciones(sucursal.id, false).then(setUbis, (e: Error) => setError(e.message));
+  }, [sucursal.id]);
+
+  const modelo = useMemo(() => armar(ubis ?? []), [ubis]);
+  const maxPiezas = useMemo(() => Math.max(1, ...(ubis ?? []).map((u) => u.piezas)), [ubis]);
+
+  // Búsqueda: por código de ubicación (aquí mismo) y por producto o SKU (en el servidor).
+  useEffect(() => {
+    const texto = q.trim();
+    if (!texto) return setHalladas(null);
+    let vivo = true;
+    const t = setTimeout(async () => {
+      const ids = new Set((ubis ?? []).filter((u) => u.codigo.includes(texto.toUpperCase())).map((u) => u.id));
+      try {
+        const r = await api.existencias({ branch_id: sucursal.id, q: texto, limit: 200 });
+        for (const e of r.items) ids.add(e.ubicacion_id);
+      } catch {
+        /* queda la coincidencia por código */
+      }
+      if (vivo) setHalladas(ids);
+    }, 300);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [q, ubis, sucursal.id]);
+
+  /* ── Dibujo ── */
+  const lienzo = useRef<HTMLCanvasElement>(null);
+  const cam = useRef({ ...CAMARA });
+  const pintadas = useRef<{ c: Caja; caras: Punto[][] }[]>([]);
+  const estado = useRef({ sel, nivel, halladas, maxPiezas, modelo });
+  estado.current = { sel, nivel, halladas, maxPiezas, modelo };
+  const cuadro = useRef(0);
+
+  const pintar = useCallback(() => {
+    cancelAnimationFrame(cuadro.current);
+    cuadro.current = requestAnimationFrame(() => {
+      const cv = lienzo.current;
+      const ctx = cv?.getContext('2d');
+      if (!cv || !ctx) return;
+      const dpr = window.devicePixelRatio || 1;
+      const w = cv.clientWidth, h = cv.clientHeight;
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+        cv.width = Math.round(w * dpr);
+        cv.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const { sel, nivel, halladas, maxPiezas, modelo } = estado.current;
+      const { yaw, pitch, zoom, px, py } = cam.current;
+      const cY = Math.cos(yaw), sY = Math.sin(yaw), cP = Math.cos(pitch), sP = Math.sin(pitch);
+      // La bodega es más ancha que alta: se ajusta a lo ancho y a lo alto por separado.
+      const escala = Math.min(w / (1.95 * modelo.radio), h / (1.2 * modelo.radio)) * zoom;
+      const { centro } = modelo;
+      /** Mundo → [pantalla x, pantalla y, cercanía a la cámara]. */
+      const P = (x: number, y: number, z: number): [number, number, number] => {
+        x -= centro.x; y -= centro.y; z -= centro.z;
+        const x1 = x * cY + z * sY, z1 = -x * sY + z * cY;
+        return [w / 2 + px + x1 * escala, h / 2 + py - (y * cP - z1 * sP) * escala, y * sP + z1 * cP];
+      };
+      const poli = (pts: Punto[]) => {
+        ctx.beginPath();
+        pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+        ctx.closePath();
+      };
+      const p2 = (x: number, y: number, z: number): Punto => { const p = P(x, y, z); return [p[0], p[1]]; };
+
+      // Pisos y rótulos.
+      ctx.lineWidth = 1;
+      ctx.font = "11px 'JetBrains Mono', ui-monospace, monospace";
+      for (const s of modelo.pisos) {
+        poli([p2(s.x0, 0, s.z0), p2(s.x1, 0, s.z0), p2(s.x1, 0, s.z1), p2(s.x0, 0, s.z1)]);
+        ctx.fillStyle = '#f8f8fb';
+        ctx.fill();
+        ctx.strokeStyle = '#c9cbd9';
+        ctx.stroke();
+        const [tx, ty] = p2((s.x0 + s.x1) / 2, 0, s.z1 + 0.9);
+        ctx.fillStyle = '#55546b';
+        ctx.textAlign = 'center';
+        ctx.fillText(`ZONA ${s.zona}`, tx, ty);
+      }
+      ctx.fillStyle = '#62617a';
+      // El rótulo del rack va del lado desde el que se mira.
+      for (const r of modelo.rotulos) {
+        const [tx, ty] = p2(r.x, 0, r.z);
+        ctx.textAlign = 'right';
+        ctx.fillText(r.texto.toUpperCase(), tx - 4, ty + 4);
+      }
+
+      // Cajas, de la más lejana a la más cercana.
+      const visibles = modelo.cajas
+        .filter((c) => !nivel || c.nivel === 0 || c.nivel === nivel)
+        .map((c) => ({ c, prof: P(c.x + 0.5, c.y + c.h / 2, c.z + FONDO / 2)[2] }))
+        .sort((a, b) => a.prof - b.prof);
+      const lista: { c: Caja; caras: Punto[][] }[] = [];
+      for (const { c } of visibles) {
+        const x0 = c.x + HOLGURA, x1 = c.x + 1 - HOLGURA, y0 = c.y, y1 = c.y + c.h - HOLGURA, z0 = c.z + HOLGURA, z1 = c.z + FONDO - HOLGURA;
+        const xc = sY < 0 ? x1 : x0; // cara lateral que da a la cámara
+        const zc = cY > 0 ? z1 : z0;
+        const caras: Punto[][] = [
+          [p2(xc, y0, z0), p2(xc, y0, z1), p2(xc, y1, z1), p2(xc, y1, z0)],
+          [p2(x0, y0, zc), p2(x1, y0, zc), p2(x1, y1, zc), p2(x0, y1, zc)],
+          [p2(x0, y1, z0), p2(x1, y1, z0), p2(x1, y1, z1), p2(x0, y1, z1)],
+        ];
+        const elegida = c.u.id === sel;
+        const hallada = halladas?.has(c.u.id);
+        const color = elegida || hallada ? EMBER : c.u.piezas > 0 ? mezcla(CLARO, INDIGO, Math.sqrt(c.u.piezas / maxPiezas)) : VACIO;
+        const vacia = !(c.u.piezas > 0) && !elegida && !hallada;
+        ctx.globalAlpha = (halladas && !hallada && !elegida ? 0.22 : 1) * (c.u.activa ? 1 : 0.45) * (vacia ? 0.34 : 1);
+        ctx.setLineDash(c.u.activa ? [] : [3, 3]);
+        ctx.lineWidth = elegida ? 2 : 1;
+        ctx.strokeStyle = elegida ? '#17162b' : hallada ? '#b53a09' : vacia ? 'rgba(23,22,43,.5)' : css(color, 0.55);
+        [0.74, 0.87, 1].forEach((sombra, i) => {
+          poli(caras[i]);
+          ctx.fillStyle = css(vacia ? VACIO : color, vacia ? 0.9 + i * 0.05 : sombra);
+          ctx.fill();
+          ctx.stroke();
+        });
+        lista.push({ c, caras });
+      }
+      ctx.globalAlpha = 1;
+      ctx.setLineDash([]);
+      pintadas.current = lista;
+    });
+  }, []);
+
+  useEffect(pintar, [pintar, ubis, sel, nivel, halladas]);
+  useEffect(() => {
+    const cv = lienzo.current;
+    if (!cv) return;
+    const ro = new ResizeObserver(pintar);
+    ro.observe(cv);
+    // La rueda acerca y aleja (no pasivo para que no se mueva la página).
+    const rueda = (e: WheelEvent) => {
+      e.preventDefault();
+      acercar(Math.exp(-e.deltaY * 0.0015));
+    };
+    cv.addEventListener('wheel', rueda, { passive: false });
+    document.fonts?.ready.then(pintar);
+    return () => { ro.disconnect(); cv.removeEventListener('wheel', rueda); cancelAnimationFrame(cuadro.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pintar, ubis === null]);
+
+  const acercar = (f: number) => {
+    cam.current.zoom = Math.min(10, Math.max(0.4, cam.current.zoom * f));
+    pintar();
+  };
+  const girar = (d: number) => { cam.current.yaw += d; pintar(); };
+  const restablecer = () => { cam.current = { ...CAMARA }; pintar(); };
+
+  const cajaEn = (x: number, y: number) => {
+    for (let i = pintadas.current.length - 1; i >= 0; i--)
+      if (pintadas.current[i].caras.some((cara) => dentro([x, y], cara))) return pintadas.current[i].c;
+    return null;
+  };
+
+  // Un dedo o el ratón gira; con Mayús o dos dedos se desplaza; pellizco acerca.
+  const dedos = useRef(new Map<number, Punto>());
+  const gesto = useRef({ movido: false, dist: 0, medio: [0, 0] as Punto });
+  const local = (e: React.PointerEvent): Punto => {
+    const r = lienzo.current!.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+  const alBajar = (e: React.PointerEvent) => {
+    lienzo.current!.setPointerCapture(e.pointerId);
+    dedos.current.set(e.pointerId, local(e));
+    gesto.current.movido = dedos.current.size > 1;
+    if (dedos.current.size === 2) {
+      const [a, b] = [...dedos.current.values()];
+      gesto.current.dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      gesto.current.medio = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    }
+    setSobre(null);
+  };
+  const alMover = (e: React.PointerEvent) => {
+    const p = local(e);
+    const antes = dedos.current.get(e.pointerId);
+    if (!antes) {
+      if (e.pointerType !== 'mouse') return;
+      const c = cajaEn(p[0], p[1]);
+      setSobre((s) => (c ? (s?.u.id === c.u.id && Math.abs(s.x - p[0]) < 6 && Math.abs(s.y - p[1]) < 6 ? s : { u: c.u, x: p[0], y: p[1] }) : null));
+      return;
+    }
+    dedos.current.set(e.pointerId, p);
+    const dx = p[0] - antes[0], dy = p[1] - antes[1];
+    if (dedos.current.size === 2) {
+      const [a, b] = [...dedos.current.values()];
+      const dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const medio: Punto = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      if (gesto.current.dist) cam.current.zoom = Math.min(10, Math.max(0.4, (cam.current.zoom * dist) / gesto.current.dist));
+      cam.current.px += medio[0] - gesto.current.medio[0];
+      cam.current.py += medio[1] - gesto.current.medio[1];
+      gesto.current.dist = dist;
+      gesto.current.medio = medio;
+    } else if (e.shiftKey || e.buttons === 2 || e.buttons === 4) {
+      cam.current.px += dx;
+      cam.current.py += dy;
+    } else {
+      cam.current.yaw += dx * 0.008;
+      cam.current.pitch = Math.min(1.45, Math.max(0.12, cam.current.pitch + dy * 0.006));
+    }
+    if (Math.abs(dx) + Math.abs(dy) > 2) gesto.current.movido = true;
+    pintar();
+  };
+  const alSubir = (e: React.PointerEvent) => {
+    const estaba = dedos.current.delete(e.pointerId);
+    if (estaba && !gesto.current.movido && e.type === 'pointerup') {
+      const p = local(e);
+      setSel(cajaEn(p[0], p[1])?.u.id ?? null);
+    }
+  };
+  const tecla = (e: React.KeyboardEvent) => {
+    const m: Record<string, () => void> = {
+      ArrowLeft: () => girar(-0.15), ArrowRight: () => girar(0.15),
+      ArrowUp: () => { cam.current.pitch = Math.min(1.45, cam.current.pitch + 0.1); pintar(); },
+      ArrowDown: () => { cam.current.pitch = Math.max(0.12, cam.current.pitch - 0.1); pintar(); },
+      '+': () => acercar(1.2), '-': () => acercar(1 / 1.2), '0': restablecer,
+    };
+    if (m[e.key]) { e.preventDefault(); m[e.key](); }
+  };
+
+  const elegida = ubis?.find((u) => u.id === sel) ?? null;
+  const total = ubis?.length ?? 0;
+  const ocupadas = ubis?.filter((u) => u.piezas > 0).length ?? 0;
+  const piezas = ubis?.reduce((s, u) => s + u.piezas, 0) ?? 0;
+
+  if (error) return <Card><p className="err" role="alert">{error}</p></Card>;
+  if (!ubis) return <Card><p className="empty">Cargando la bodega…</p></Card>;
+  if (!total)
+    return (
+      <Card>
+        <p className="empty">Esta sucursal todavía no tiene ubicaciones. Créalas en <a className="enlace" href="#/ubicaciones">Ubicaciones</a> y aquí verás la bodega armada.</p>
+      </Card>
+    );
+
+  return (
+    <>
+      <div className="kpis">
+        <div className="kpi"><span>Ubicaciones</span><b>{num(total)}</b></div>
+        <div className="kpi"><span>Ocupadas</span><b className="indigo">{num(ocupadas)}<small>{Math.round((ocupadas / total) * 100)}%</small></b></div>
+        <div className="kpi"><span>Piezas acomodadas</span><b>{num(piezas)}</b></div>
+      </div>
+      <Card
+        right={
+          <>
+            <label className="field">
+              <span className="sr">Buscar</span>
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Producto, SKU o ubicación" />
+            </label>
+            <label className="field">
+              <span className="sr">Ubicación</span>
+              <select aria-label="Ubicación" value={sel ?? ''} onChange={(e) => setSel(e.target.value ? Number(e.target.value) : null)}>
+                <option value="">Ir a una ubicación…</option>
+                {ubis.map((u) => <option key={u.id} value={u.id}>{u.codigo}{u.piezas ? ` · ${num(u.piezas)}` : ''}</option>)}
+              </select>
+            </label>
+          </>
+        }
+        title="Vista de la bodega"
+      >
+        {halladas && (
+          <p className={halladas.size ? 'info' : 'err'} role="status">
+            {halladas.size
+              ? `«${q.trim()}» está en ${halladas.size} ${halladas.size === 1 ? 'ubicación, marcada' : 'ubicaciones, marcadas'} en naranja.`
+              : `Nada acomodado coincide con «${q.trim()}».`}
+          </p>
+        )}
+        <div className="b3d">
+          <div className="b3d-lienzo">
+            <canvas
+              ref={lienzo} tabIndex={0} role="img"
+              aria-label={`Bodega en 3D: ${total} ubicaciones, ${ocupadas} ocupadas. Usa la lista «Ubicación» para elegir una.`}
+              onPointerDown={alBajar} onPointerMove={alMover} onPointerUp={alSubir} onPointerCancel={alSubir}
+              onPointerLeave={() => setSobre(null)} onKeyDown={tecla} onContextMenu={(e) => e.preventDefault()}
+            />
+            {sobre && (
+              <div className="b3d-globo" style={{ left: sobre.x, top: sobre.y }}>
+                <b className="mono">{sobre.u.codigo}</b> {sobre.u.piezas ? `${num(sobre.u.piezas)} piezas` : 'vacía'}
+              </div>
+            )}
+            {modelo.niveles > 1 && (
+              <div className="seg b3d-niveles" role="group" aria-label="Nivel">
+                <button className={nivel === 0 ? 'on' : ''} aria-pressed={nivel === 0} onClick={() => setNivel(0)}>Todos</button>
+                {Array.from({ length: modelo.niveles }, (_, i) => (
+                  <button key={i} className={nivel === i + 1 ? 'on' : ''} aria-pressed={nivel === i + 1} onClick={() => setNivel(i + 1)}>N{i + 1}</button>
+                ))}
+              </div>
+            )}
+            <div className="b3d-controles">
+              <button className="icono" onClick={() => girar(-0.4)} aria-label="Girar a la izquierda" title="Girar"><Icon name="girar" /></button>
+              <button className="icono" onClick={() => acercar(1.25)} aria-label="Acercar" title="Acercar"><Icon name="mas" /></button>
+              <button className="icono" onClick={() => acercar(0.8)} aria-label="Alejar" title="Alejar"><Icon name="menos" /></button>
+              <button className="btn" onClick={restablecer}>Centrar</button>
+            </div>
+          </div>
+          <Detalle key={elegida?.id ?? 0} u={elegida} sucursal={sucursal} />
+        </div>
+        <div className="legend">
+          <span><i className="sw sw-v" /> Vacía</span>
+          <span><i className="sw sw-1" /> Pocas piezas</span>
+          <span><i className="sw sw-2" /> Muchas piezas</span>
+          <span><i className="sw sw-d" /> Elegida o encontrada</span>
+          <span className="muted">Arrastra para girar · rueda o pellizco para acercar · Mayús o dos dedos para desplazar</span>
+        </div>
+      </Card>
+    </>
+  );
+}
+
+/** Qué hay en la ubicación elegida. */
+function Detalle({ u, sucursal }: { u: Ubicacion | null; sucursal: Sucursal }) {
+  const [items, setItems] = useState<Existencia[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!u || !u.piezas) return;
+    api.existencias({ branch_id: sucursal.id, ubicacion_id: u.id, limit: 200 }).then((r) => setItems(r.items), (e: Error) => setError(e.message));
+  }, [u, sucursal.id]);
+
+  if (!u) return <aside className="panel hint">Toca una ubicación para ver qué tiene.</aside>;
+  const TIPO: Record<string, string> = { RACK: 'Rack', PISO: 'Piso', RECEPCION: 'Recepción' };
+  return (
+    <aside className="panel" aria-live="polite">
+      <div className="panel-head">
+        <h3 className="mono b3d-codigo">{u.codigo}</h3>
+        {!u.activa && <span className="pill pill-mute">Inactiva</span>}
+      </div>
+      <dl>
+        <dt>Tipo</dt><dd>{TIPO[u.tipo] ?? u.tipo}</dd>
+        <dt>Zona</dt><dd>{u.zona}</dd>
+        {u.rack && <><dt>Rack</dt><dd>{u.rack}</dd></>}
+        {u.nivel && <><dt>Nivel</dt><dd>{u.nivel}</dd></>}
+        {u.posicion && <><dt>Posición</dt><dd>{u.posicion}</dd></>}
+        <dt>Piezas</dt><dd className="strong">{num(u.piezas)}</dd>
+      </dl>
+      {error && <p className="err" role="alert">{error}</p>}
+      {!u.piezas && <p className="muted">Está vacía.</p>}
+      {u.piezas > 0 && !items && !error && <p className="muted">Cargando…</p>}
+      {items && (
+        <ul className="b3d-contenido">
+          {items.map((e) => (
+            <li key={e.variant_id}>
+              <span>{e.nombre}<small className="mono muted">{e.sku ?? ''}</small></span>
+              <b className="mono">{num(e.cantidad)}</b>
+            </li>
+          ))}
+        </ul>
+      )}
+    </aside>
+  );
+}

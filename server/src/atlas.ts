@@ -79,6 +79,26 @@ export interface AtlasMovimiento {
   estado: string;
 }
 
+/** Traspaso entre sucursales, como lo devuelve Bodega (el listado viene sin `lineas`). */
+export interface AtlasTraspaso extends AtlasMovimiento {
+  tipo: string;
+  branch_id: number;
+  ubicacion: string;
+  destino_branch_id?: number | null;
+  destino?: string | null;
+  notas?: string | null;
+  piezas: string;
+  renglones: number;
+  creado_por?: string | null;
+  created_at?: string | null;
+  enviado_at?: string | null;
+  recibido_por?: string | null;
+  recibido_at?: string | null;
+  resuelto_por?: string | null;
+  nota_resolucion?: string | null;
+  lineas?: { id: number; variant_id: string; nombre: string; sku?: string | null; cantidad: string; cantidad_recibida?: string | null; resolucion?: string | null }[];
+}
+
 export interface EntradaProveedor {
   branch_id: number;
   proveedor?: string | null;
@@ -228,6 +248,39 @@ export class AtlasClient {
   /** Cancela un borrador. */
   cancelar(s: Sesion, movimientoId: number) {
     return this.json<AtlasMovimiento>(`/bodegas/movimientos/${movimientoId}`, s, 'DELETE');
+  }
+
+  /** A dónde se puede mandar un traspaso: todas las sucursales activas. */
+  destinos(s: Sesion) {
+    return this.pedir<AtlasSucursal[]>('/bodegas/destinos', { sesion: s });
+  }
+
+  /** Traspasos que salen de la sucursal o vienen hacia ella. */
+  traspasos(s: Sesion, branchId: number, limit = 60) {
+    return this.pedir<{ total: number; items: AtlasTraspaso[] }>(`/bodegas/movimientos?branch_id=${branchId}&tipo=TRASPASO&limit=${limit}`, { sesion: s });
+  }
+
+  traspaso(s: Sesion, id: number) {
+    return this.pedir<AtlasTraspaso>(`/bodegas/movimientos/${id}`, { sesion: s });
+  }
+
+  crearTraspaso(s: Sesion, t: { branch_id: number; destino_branch_id: number; notas?: string | null; lineas: { variant_id: string; cantidad: string }[] }) {
+    return this.json<AtlasTraspaso>('/bodegas/movimientos', s, 'POST', { tipo: 'TRASPASO', ...t });
+  }
+
+  /** Sale del origen y queda en tránsito. */
+  enviarTraspaso(s: Sesion, id: number) {
+    return this.json<AtlasTraspaso>(`/bodegas/movimientos/${id}/enviar`, s, 'POST');
+  }
+
+  /** Lo que contó el destino; si no cuadra queda con diferencia. */
+  recibirTraspaso(s: Sesion, id: number, lineas: { linea_id: number; cantidad_recibida: string }[]) {
+    return this.json<AtlasTraspaso>(`/bodegas/movimientos/${id}/recibir`, s, 'POST', { lineas });
+  }
+
+  /** Aclara las diferencias. Solo gerente, administrador o dueño. */
+  resolverTraspaso(s: Sesion, id: number, lineas: { linea_id: number; resolucion: string }[], nota: string | null) {
+    return this.json<AtlasTraspaso>(`/bodegas/movimientos/${id}/resolver`, s, 'POST', { lineas, nota });
   }
 
   movimiento(s: Sesion, movimientoId: number) {

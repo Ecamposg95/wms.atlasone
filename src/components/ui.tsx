@@ -43,6 +43,18 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     ubicaciones: <path d="M4 20V4M20 20V4M4 9h16M4 14.5h16M8 6.5h3M13 12h3M8 17.5h3" />,
     existencias: <path d="M4 6h16M4 12h16M4 18h10M17 16l2 2 3-3" />,
     conciliacion: <path d="M7 4L3 8l4 4M3 8h13a4 4 0 010 8h-1M17 20l4-4-4-4M21 16H8a4 4 0 010-8h1" />,
+    bodega3d: <path d="M12 2l9 5v10l-9 5-9-5V7l9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5v4" />,
+    conteo: <path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M9 12l2 2 4-4" />,
+    etiquetas: <path d="M3 12V4a1 1 0 011-1h8l9 9-9 9-9-9zM7.5 7.5v.01M13 9l-4 4M16 12l-4 4" />,
+    traspasos: <path d="M3 8h14M13 4l4 4-4 4M21 16H7M11 12l-4 4 4 4" />,
+    menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+    cerrar: <path d="M6 6l12 12M18 6L6 18" />,
+    reducir: <path d="M4 5v14M20 12H9M13 8l-4 4 4 4" />,
+    ampliar: <path d="M4 5v14M9 12h11M16 8l4 4-4 4" />,
+    salir: <path d="M14 4h4a1 1 0 011 1v14a1 1 0 01-1 1h-4M10 8l-4 4 4 4M6 12h10" />,
+    girar: <path d="M4 12a8 8 0 0114-5.3M20 4v4h-4M20 12a8 8 0 01-14 5.3M4 20v-4h4" />,
+    mas: <path d="M12 5v14M5 12h14" />,
+    menos: <path d="M5 12h14" />,
     ok: <path d="M5 12.5l4.5 4.5L19 7.5" />,
     warn: <path d="M12 4l9 16H3L12 4zM12 10v4.5M12 17.5v.01" />,
     pending: (
@@ -80,6 +92,8 @@ const LABEL: Record<string, string> = {
   RECHAZADA: 'Rechazada',
   CANCELADA: 'Descartada',
   SINCRONIZANDO: 'Enviando',
+  EN_TRANSITO: 'En tránsito', RECIBIDO: 'Recibido', CON_DIFERENCIA: 'Con diferencia', BORRADOR: 'Borrador',
+  CONTEO_ABIERTO: 'Contando', CONTEO_CERRADO: 'Por aplicar', CONTEO_APLICADO: 'Aplicado', CONTEO_CANCELADO: 'Cancelado',
   activa: 'Activa',
   inactiva: 'Inactiva',
 };
@@ -88,6 +102,8 @@ const TONE: Record<string, 'good' | 'bad' | 'info' | 'mute'> = {
   discrepancy: 'bad', open: 'bad', offline: 'bad',
   en_route: 'info', scanning: 'info', running: 'info',
   pending: 'mute', idle: 'mute', charging: 'mute',
+  EN_TRANSITO: 'info', RECIBIDO: 'good', CON_DIFERENCIA: 'bad', BORRADOR: 'mute',
+  CONTEO_ABIERTO: 'info', CONTEO_CERRADO: 'bad', CONTEO_APLICADO: 'good', CONTEO_CANCELADO: 'mute',
   APLICADA: 'good', activa: 'good', ERROR: 'bad', POR_AUTORIZAR: 'info', RECHAZADA: 'mute', CANCELADA: 'mute', SINCRONIZANDO: 'info', PENDIENTE: 'mute', inactiva: 'mute',
 };
 const ICON = { good: 'ok', bad: 'warn', info: 'fleet', mute: 'pending' };

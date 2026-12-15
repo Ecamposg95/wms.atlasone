@@ -81,6 +81,10 @@ En un build de producción **la demo no aparece**: solo Recepción, Ubicaciones,
   - Un documento en error se puede reintentar (nunca duplica el movimiento en Atlas ONE) o descartar.
 - **Recepción**: proveedor, factura o remisión; cada renglón es un producto del catálogo de Atlas ONE, una cantidad y una ubicación. Al registrar suma en Atlas ONE y acomoda en el WMS. Historial con reintento.
 - **Inventario**: todos los productos de la sucursal con talla, color, SKU y código de barras; la existencia, lo apartado y lo disponible según Atlas ONE, y en qué ubicaciones del WMS están. Solo lectura.
+- **Traspasos**: enviar mercancía a otra sucursal, recibir lo que llega y aclarar diferencias, con las reglas de Atlas ONE (el documento vive allá). Envía y recibe quien opera la sucursal, incluido el bodeguero; las diferencias las aclara gerencia, administración o el dueño. Las ubicaciones se ajustan después en Conciliación.
+- **Bodega 3D**: la bodega armada con sus ubicaciones (zona, rack, nivel, posición); el color dice cuántas piezas hay. Se gira, se acerca, se filtra por nivel y se busca un producto para ver dónde está. Canvas 2D propio, sin WebGL ni librerías.
+- **Conteo**: conteo físico por ubicación, con escáner y a ciegas si se quiere. Es propio del WMS y lo usa cualquier rol de bodega. Al aplicar corrige dónde está cada pieza; no cambia la existencia de Atlas ONE (allá el conteo es solo de administración y dueño) y lo que no cuadre aparece en Conciliación. Una ubicación que se movió después de contarla se omite.
+- **Etiquetas**: de producto (nombre, talla, color y código de barras Code 128; sin precio) y de ubicación, en 51×25, 76×51 o 100×50 mm. Salen por la impresión del navegador, una por hoja. No usan el módulo de etiquetas de Atlas ONE, así que las imprime también el bodeguero.
 - **Ubicaciones**: alta de un bloque de racks completo (zona, racks, niveles, posiciones) o de una ubicación suelta (andén, piso). No se puede desactivar una ubicación con piezas.
 - **Existencias**: qué hay en cada ubicación, con búsqueda por ubicación, SKU o producto.
 - **Conciliación**: compara, producto por producto, la existencia de Atlas ONE en la sucursal contra la suma de sus ubicaciones en el WMS.
@@ -114,7 +118,8 @@ Solo en desarrollo (o con `VITE_MOSTRAR_DEMO=1`).
 ## Siguientes pasos
 
 1. **Reacomodo** entre ubicaciones (solo WMS, no toca Atlas ONE).
-2. **Conteo cíclico por ubicación** con ajuste en Atlas ONE vía `/api/inventory/counts`.
-3. **Salidas y surtido**: tomar de ubicación y reflejarlo con los movimientos de Atlas ONE.
-4. **Postgres** en lugar de SQLite cuando haya más de un proceso.
-5. **Llave de servidor** (como `channel_keys` de Atlas ONE) para lectores RFID y procesos sin usuario.
+2. **Ubicación en traspasos**: tomar de una ubicación al enviar y acomodar al recibir, sin pasar por Conciliación.
+3. **Ajuste de existencia en Atlas ONE desde un conteo** (hoy solo administración y dueño, en Atlas ONE).
+4. **Etiquetas en ZPL** directo a la Zebra con el agente local de Atlas ONE.
+5. **Postgres** en lugar de SQLite cuando haya más de un proceso.
+6. **Llave de servidor** (como `channel_keys` de Atlas ONE) para lectores RFID y procesos sin usuario.
