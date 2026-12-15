@@ -325,3 +325,6 @@ tr.tachado td { text-decoration: line-through; color: var(--dax-faint); }
 .pila { display: flex; flex-direction: column; gap: 14px; }
 .doc-cabeza .btn { margin-left: auto; }
 .selector { min-height: 44px; max-width: 100%; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(23, 22, 43, 0.2); background: var(--dax-surface); }
+.config-impresora { padding-top: 14px; border-top: 1px solid var(--dax-rule); }
+.config-impresora ol { margin: 8px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.et-previa .etiqueta { max-width: 100%; }

@@ -1,0 +1,74 @@
+import { normalizar, PAPEL, type Papel } from './zpl';
+
+/**
+ * Impresora de etiquetas de ESTA computadora. Se guarda en el navegador: cada
+ * computadora tiene su Zebra y su rollo.
+ *
+ * Dos formas de imprimir:
+ * - `agente`: ZPL directo a la Zebra por el Agente de Impresión de Atlas ONE
+ *   (`https://localhost:9100`), el mismo que usan los tickets y las etiquetas
+ *   de Atlas ONE.
+ * - `navegador`: el diálogo de impresión del navegador (cualquier impresora).
+ */
+export interface Impresora { modo: 'agente' | 'navegador'; cola: string; papel: Papel }
+
+const K = 'wms_impresora_etiquetas';
+export const AGENTE = 'https://localhost:9100';
+/** Mismo criterio que el agente: lo que él rechaza no se guarda. */
+export const COLA_VALIDA = /^[A-Za-z0-9 _\-.@()+#:]{1,128}$/;
+
+export function leerImpresora(): Impresora {
+  try {
+    const g = JSON.parse(localStorage.getItem(K) ?? '{}') as Partial<Impresora>;
+    return { modo: g.modo === 'agente' ? 'agente' : 'navegador', cola: typeof g.cola === 'string' && COLA_VALIDA.test(g.cola) ? g.cola : '', papel: normalizar(g.papel ?? PAPEL) };
+  } catch {
+    return { modo: 'navegador', cola: '', papel: { ...PAPEL } };
+  }
+}
+export const guardarImpresora = (i: Impresora) => localStorage.setItem(K, JSON.stringify({ ...i, papel: normalizar(i.papel) }));
+
+export class AgenteSinConexion extends Error {
+  constructor() {
+    super(
+      `No se pudo conectar con el Agente de Impresión (${AGENTE}). Revisa que esté abierto en esta computadora y que hayas aceptado su certificado: ` +
+        `abre ${AGENTE} una vez en el navegador y acepta la advertencia. Si ya lo hiciste, el agente debe permitir el sitio ${location.origin} (se instala con --origins).`,
+    );
+  }
+}
+
+async function pedir(ruta: string, init: RequestInit = {}, ms = 4000): Promise<Response> {
+  try {
+    return await fetch(`${AGENTE}${ruta}`, { ...init, signal: AbortSignal.timeout(ms) });
+  } catch {
+    // Apagado, certificado sin aceptar u origen no permitido: el navegador no dice cuál.
+    throw new AgenteSinConexion();
+  }
+}
+
+export const agente = {
+  async disponible(): Promise<boolean> {
+    try {
+      return (await pedir('/health', {}, 2500)).ok;
+    } catch {
+      return false;
+    }
+  },
+  async impresoras(): Promise<string[]> {
+    const r = await pedir('/printers');
+    if (!r.ok) throw new Error(`El agente respondió ${r.status} al pedir las impresoras.`);
+    const d = (await r.json()) as { printers?: unknown } | unknown[];
+    const lista = Array.isArray(d) ? d : Array.isArray(d.printers) ? d.printers : [];
+    return lista.map((x) => (typeof x === 'string' ? x : String((x as { name?: string })?.name ?? ''))).filter(Boolean);
+  },
+  /** Manda el ZPL tal cual (UTF-8, por ^CI28) a la cola elegida. */
+  async imprimir(cola: string, zpl: string): Promise<void> {
+    const bytes = new TextEncoder().encode(zpl);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const r = await pedir('/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ printer_name: cola, content_base64: btoa(bin) }) }, 20000);
+    if (!r.ok) {
+      const d = (await r.json().catch(() => ({}))) as { detail?: string; message?: string; error?: string };
+      throw new Error(d.detail ?? d.message ?? d.error ?? `El agente respondió ${r.status} al imprimir.`);
+    }
+  },
+};
