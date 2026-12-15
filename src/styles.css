@@ -440,3 +440,12 @@ td .enlace { text-decoration: none; }
 td .enlace:hover { text-decoration: underline; }
 .ancha table { min-width: 880px; }
 .ancha td:first-child { white-space: nowrap; }
+
+/* Inicio: lista de pendientes, cada renglón lleva a su pantalla. */
+.pendientes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pendientes a { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--dax-well); color: inherit; text-decoration: none; }
+.pendientes a:hover, .pendientes a:focus-visible { background: var(--dax-ember-wash); }
+.pendientes a svg { color: var(--dax-ember-text); flex: none; }
+.pendientes a span { flex: 1; min-width: 0; }
+.pendientes a b { font-weight: 500; color: var(--dax-ember-text); }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: 8px; color: var(--dax-ink); }

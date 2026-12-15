@@ -177,6 +177,23 @@ export interface Conteo {
   ubicaciones: number;
   contadas: number;
 }
+export interface Inicio {
+  hoy: { movimientos: number; entraron: number; salieron: number; reacomodadas: number };
+  bodega: { ubicaciones: number; ocupadas: number; productos: number; piezas: number };
+  pendientes: {
+    bitacora_error: number;
+    bitacora_por_autorizar: number;
+    recepciones_sin_aplicar: number;
+    conteos_abiertos: number;
+    conteos_por_aplicar: number;
+    ajustes_por_verificar: number;
+  };
+  traspasos: { por_recibir: number; en_camino: number; con_diferencia: number } | null;
+  conciliacion: { con_diferencia: number; sin_ubicar: number; de_mas: number } | null;
+  atlas_error: string | null;
+  recientes: Movimiento[];
+}
+
 export interface LineaAjusteAtlas {
   variant_id: string;
   sku: string | null;
@@ -355,6 +372,7 @@ export const api = {
   reabrirConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/reabrir`),
   cancelarConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/cancelar`),
   aplicarConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/aplicar`),
+  inicio: (branch_id: number) => pedir<Inicio>('GET', `/inicio${qs({ branch_id, tz: new Date().getTimezoneOffset() })}`),
   ajusteAtlas: (id: number) => pedir<AjusteAtlas>('GET', `/conteos/${id}/ajuste-atlas`),
   ajustarAtlas: (id: number, variantes: string[]) => pedir<AjusteAtlasHecho>('POST', `/conteos/${id}/ajuste-atlas`, { variantes }),
   verificarAjusteAtlas: (id: number, variant_id: string) => pedir<AjusteAtlasHecho>('POST', `/conteos/${id}/ajuste-atlas/verificar`, { variant_id }),

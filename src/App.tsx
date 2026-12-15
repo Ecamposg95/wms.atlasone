@@ -9,6 +9,7 @@ import { Conteo } from './operacion/conteo';
 import { Escaner } from './operacion/escaner';
 import { Etiquetas } from './operacion/etiquetas';
 import { Historial } from './operacion/historial';
+import { Inicio } from './operacion/inicio';
 import { Reacomodo } from './operacion/reacomodo';
 import { BotonTema } from './operacion/tema';
 import { Traspasos } from './operacion/traspasos';
@@ -18,6 +19,9 @@ import { CycleCounts, DigitalTwin, Exceptions, Fleet, Inventory, Overview, Rfid,
 
 /** Operación: datos reales vía la API del WMS y Atlas ONE. Agrupada como se trabaja en bodega. */
 const GRUPOS = [
+  ['Resumen', [
+    ['inicio', 'Inicio', 'Inicio'],
+  ]],
   ['Movimientos', [
     ['bitacora', 'Bitácora', 'Bitácora de bodega'],
     ['recepcion', 'Recepción', 'Recepción de mercancía'],
@@ -64,7 +68,7 @@ const ES_OPERACION = new Set<string>(OPERACION.map((n) => n[0]));
 
 const current = () => {
   const r = window.location.hash.replace(/^#\/?/, '');
-  return NAV.some((n) => n[0] === r) ? r : 'recepcion';
+  return NAV.some((n) => n[0] === r) ? r : 'inicio';
 };
 
 export default function App() {
@@ -92,6 +96,7 @@ export default function App() {
   const title = NAV.find((n) => n[0] === route)![2];
   const operacion = ES_OPERACION.has(route);
   const views: Record<string, ReactNode> = {
+    inicio: <ConSesion>{({ sucursal }) => <Inicio key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     bitacora: <ConSesion>{({ sucursal }) => <Bitacora key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     recepcion: <ConSesion>{({ sucursal }) => <Recepcion key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     inventario: <ConSesion>{({ sucursal }) => <Inventario key={sucursal.id} sucursal={sucursal} />}</ConSesion>,

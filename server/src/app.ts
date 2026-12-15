@@ -10,6 +10,7 @@ import * as conciliacion from './conciliacion.ts';
 import * as existencias from './existencias.ts';
 import * as ajustesAtlas from './ajustes-atlas.ts';
 import * as conteos from './conteos.ts';
+import * as inicio from './inicio.ts';
 import * as personal from './personal.ts';
 import * as movimientos from './movimientos.ts';
 import * as reacomodos from './reacomodos.ts';
@@ -217,6 +218,9 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
   );
 
   // ── Historial de movimientos por ubicación (solo lectura) ────────────────
+  app.get('/inicio', async (c) =>
+    c.json(await inicio.resumen(db, atlas, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'), c.req.query('tz') ? Number(c.req.query('tz')) : undefined)),
+  );
   app.get('/movimientos', (c) => {
     const q = (k: string) => c.req.query(k) || undefined;
     return c.json(
