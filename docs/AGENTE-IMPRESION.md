@@ -32,7 +32,8 @@ desde el WMS. Escrito el 2026-12-14 con el WMS en producción en la versión
 | `GET /health` | ¿está vivo? | 200 |
 | `GET /printers` | impresoras de la computadora | `{ "printers": ["cola", …] }`; si no pudo leerlas (sin CUPS, sin `win32print`) responde 200 con `{ "printers": [], "error": "…" }`, y el WMS muestra ese error |
 | `POST /print` | imprimir | cuerpo `{ "printer_name": "cola", "content_base64": "…" }`; error en `detail` |
-| `GET /diagnostics` | ¿la cola elegida es raw? | `queues: [{ name, is_raw, device_uri, enabled, accepting }]` en Linux y macOS (en macOS todas salen raw); en Windows no trae colas |
+| `GET /diagnostics` | ¿la cola elegida es raw?, ¿está pausada? | `queues: [{ name, is_raw, device_uri, enabled, accepting }]` en Linux y macOS (en macOS todas salen raw); en Windows no trae colas |
+| `POST /printers/{cola}/resume` | botón **Reanudar** | `cupsenable` + `cupsaccept`; error en `detail`. Solo Linux y macOS |
 
 Atlas ONE usa además `/printers/detect`, `/printers/install`,
 `/printers/{cola}/uninstall|pause|resume|clear-queue` y `/drawer/open` (ver
@@ -91,6 +92,11 @@ Falta comprobar:
    avisa: no impide imprimir). Falta verlo en una caja Linux real; el agente
    decide `is_raw` buscando «raw» en `lpstat -l -p`, así que puede equivocarse.
    Runbook: `installers/agent/README.md` §2.1 del repo del agente.
+   También avisa si la cola está pausada o no acepta trabajos (`enabled` o
+   `accepting` en falso) y ofrece **Reanudar**. El agente corre `cupsenable` y
+   `cupsaccept` sin `sudo`: si el usuario no tiene permiso en CUPS, el WMS
+   muestra el error y el comando para hacerlo a mano. Falta probarlo en una caja
+   real.
 5. **Impresión en una Zebra física.** El ZPL solo se validó en un simulador
    (Labelary) y los códigos con un decodificador. Falta: alineación real,
    tono, lectura con el lector de la bodega, rollos de 51×25 y de ubicación.
@@ -104,9 +110,8 @@ Falta comprobar:
 - Que `/health` (o una ruta nueva) diga si el origen que pregunta está
   permitido, para que el WMS distinga «apagado» de «origen o permiso de red
   local bloqueado».
-- En el WMS: avisar también si la cola está pausada o no acepta trabajos
-  (`enabled`, `accepting` de `/diagnostics`) y ofrecer crear la cola raw desde
-  la pantalla con `/printers/install`, como Atlas ONE.
+- En el WMS: ofrecer crear la cola raw desde la pantalla con
+  `/printers/install`, como Atlas ONE.
 - Tabletas Android: Atlas ONE imprime por la app puente RawBT
   (`esImpresoraAndroid` / `imprimirPorRawbt`); el WMS no lo tiene.
 

@@ -288,13 +288,28 @@ function Configuracion({ imp, onCambio }: { imp: Impresora; onCambio: (i: Impres
 
   // ¿La cola elegida es raw? Solo avisa; imprimir sigue permitido.
   const [estadoCola, setEstadoCola] = useState<EstadoCola | null>(null);
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
     setEstadoCola(null);
     if (imp.modo !== 'agente' || conexion !== 'si' || !imp.cola) return;
     let vigente = true;
     void agente.estadoCola(imp.cola).then((e) => { if (vigente) setEstadoCola(e); });
     return () => { vigente = false; };
-  }, [imp.modo, imp.cola, conexion]);
+  }, [imp.modo, imp.cola, conexion, revision]);
+
+  const reanudar = async () => {
+    setOcupado(true);
+    setAviso(null);
+    try {
+      await agente.reanudar(imp.cola);
+      setAviso({ tono: 'ok', texto: `La cola ${imp.cola} se reanudó.` });
+    } catch (e) {
+      setAviso({ tono: 'err', texto: (e as Error).message });
+    } finally {
+      setOcupado(false);
+      setRevision((n) => n + 1);
+    }
+  };
 
   const mandar = async (zpl: () => string, hecho: string) => {
     if (!imp.cola) return setAviso({ tono: 'err', texto: 'Elige primero la impresora.' });
@@ -355,6 +370,14 @@ function Configuracion({ imp, onCambio }: { imp: Impresora; onCambio: (i: Impres
           Pide a quien administra la computadora que la vuelva a crear en modo raw:
           <pre className="mono" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', margin: '6px 0' }}>{comandoColaRaw(imp.cola, estadoCola.uri)}</pre>
           <button className="btn" onClick={buscar}>Volver a revisar</button>
+        </div>
+      )}
+      {imp.modo === 'agente' && conexion === 'si' && estadoCola?.pausada && (
+        <div className="err" role="alert">
+          La cola <b className="mono">{imp.cola}</b> está pausada o no acepta trabajos: lo que se mande se queda en espera y no sale ninguna etiqueta. Al reanudarla también sale lo que estaba en espera: revisa antes de volver a mandar.
+          <div style={{ marginTop: 6 }}>
+            <button className="btn" onClick={reanudar} disabled={ocupado}>{ocupado ? 'Reanudando…' : 'Reanudar'}</button>
+          </div>
         </div>
       )}
       {imp.modo === 'agente' && conexion === 'no' && (

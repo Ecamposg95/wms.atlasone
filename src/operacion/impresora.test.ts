@@ -33,12 +33,22 @@ describe('agente.estadoCola', () => {
 
   it('una cola raw no tiene avisos', async () => {
     responder({ queues: [cola({})] });
-    expect(await agente.estadoCola('Zebra')).toEqual({ raw: true, uri: 'usb://Zebra/GX420t' });
+    expect(await agente.estadoCola('Zebra')).toEqual({ raw: true, uri: 'usb://Zebra/GX420t', pausada: false });
   });
 
   it('avisa si la cola tiene controlador', async () => {
     responder({ queues: [cola({ is_raw: false })] });
-    expect(await agente.estadoCola('Zebra')).toEqual({ raw: false, uri: 'usb://Zebra/GX420t' });
+    expect(await agente.estadoCola('Zebra')).toEqual({ raw: false, uri: 'usb://Zebra/GX420t', pausada: false });
+  });
+
+  it('avisa si la cola está pausada', async () => {
+    responder({ queues: [cola({ enabled: false })] });
+    expect(await agente.estadoCola('Zebra')).toMatchObject({ raw: true, pausada: true });
+  });
+
+  it('una cola que no acepta trabajos también cuenta como pausada', async () => {
+    responder({ queues: [cola({ accepting: false })] });
+    expect(await agente.estadoCola('Zebra')).toMatchObject({ pausada: true });
   });
 
   it('sin la cola en el diagnóstico (Windows) no hay nada que decir', async () => {
@@ -60,5 +70,21 @@ describe('comandoColaRaw', () => {
   });
   it('sin conexión conocida deja indicado dónde va', () => {
     expect(comandoColaRaw('Zebra', null)).toBe("sudo lpadmin -p Zebra -E -v '<conexión de lpinfo -v>' -m raw");
+  });
+});
+
+describe('agente.reanudar', () => {
+  it('pide al agente reanudar la cola, con el nombre codificado', async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({ status: 'resumed' })));
+    vi.stubGlobal('fetch', f);
+    await agente.reanudar('Zebra (bodega)');
+    expect(f).toHaveBeenCalledWith('https://localhost:9100/printers/Zebra%20(bodega)/resume', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('si no puede, dice el motivo y cómo hacerlo a mano', async () => {
+    responder({ detail: 'cupsenable: Forbidden' }, 500);
+    await expect(agente.reanudar('Zebra')).rejects.toThrow('cupsenable: Forbidden');
+    responder({ detail: 'cupsenable: Forbidden' }, 500);
+    await expect(agente.reanudar('Zebra')).rejects.toThrow('sudo cupsenable Zebra && sudo cupsaccept Zebra');
   });
 });

@@ -45,12 +45,14 @@ async function pedir(ruta: string, init: RequestInit = {}, ms = 4000): Promise<R
   }
 }
 
-export interface EstadoCola { raw: boolean; uri: string | null }
+/** `pausada`: CUPS no la está mandando a la impresora o no acepta trabajos (`enabled` o `accepting` en falso). */
+export interface EstadoCola { raw: boolean; uri: string | null; pausada: boolean }
 
 const comillas = (t: string) => `'${t.replace(/'/g, `'\\''`)}'`;
 /** Comando para volver a crear la cola en modo raw con la misma conexión. */
+const nombreShell = (cola: string) => (/^[A-Za-z0-9_.-]+$/.test(cola) ? cola : comillas(cola));
 export function comandoColaRaw(cola: string, uri: string | null): string {
-  const nombre = /^[A-Za-z0-9_.-]+$/.test(cola) ? cola : comillas(cola);
+  const nombre = nombreShell(cola);
   return `sudo lpadmin -p ${nombre} -E -v ${comillas(uri ?? '<conexión de lpinfo -v>')} -m raw`;
 }
 
@@ -89,11 +91,28 @@ export const agente = {
       if (!r.ok) return null;
       const d = (await r.json()) as { queues?: unknown };
       if (!Array.isArray(d.queues)) return null;
-      const q = d.queues.find((x) => (x as { name?: unknown })?.name === cola) as { is_raw?: unknown; device_uri?: unknown } | undefined;
+      const q = d.queues.find((x) => (x as { name?: unknown })?.name === cola) as
+        | { is_raw?: unknown; device_uri?: unknown; enabled?: unknown; accepting?: unknown }
+        | undefined;
       if (!q || typeof q.is_raw !== 'boolean') return null;
-      return { raw: q.is_raw, uri: typeof q.device_uri === 'string' && q.device_uri ? q.device_uri : null };
+      return {
+        raw: q.is_raw,
+        uri: typeof q.device_uri === 'string' && q.device_uri ? q.device_uri : null,
+        pausada: q.enabled === false || q.accepting === false,
+      };
     } catch {
       return null;
+    }
+  },
+  /** Reanuda una cola pausada (`cupsenable` y `cupsaccept` en el agente). */
+  async reanudar(cola: string): Promise<void> {
+    const r = await pedir(`/printers/${encodeURIComponent(cola)}/resume`, { method: 'POST' }, 10000);
+    if (!r.ok) {
+      const d = (await r.json().catch(() => ({}))) as { detail?: string };
+      const n = nombreShell(cola);
+      throw new Error(
+        `El agente no pudo reanudar la cola (${d.detail ?? `respondió ${r.status}`}). Pide a quien administra la computadora que corra: sudo cupsenable ${n} && sudo cupsaccept ${n}`,
+      );
     }
   },
   /** Manda el ZPL tal cual (UTF-8, por ^CI28) a la cola elegida. */
