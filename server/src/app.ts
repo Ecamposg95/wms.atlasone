@@ -8,8 +8,10 @@ import type { Db } from './db.ts';
 import * as bitacora from './bitacora.ts';
 import * as conciliacion from './conciliacion.ts';
 import * as existencias from './existencias.ts';
+import * as conteos from './conteos.ts';
 import * as personal from './personal.ts';
 import * as recepciones from './recepciones.ts';
+import * as traspasos from './traspasos.ts';
 import * as ubicaciones from './ubicaciones.ts';
 
 /** La API del WMS. Todo bajo `/api`; el frontend habla solo con ella. */
@@ -154,6 +156,34 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
   );
   app.post('/conciliacion/baja', async (c) =>
     c.json(await conciliacion.ajustar(db, atlas, c.get('ctx'), 'BAJA', conciliacion.AjusteIn.parse(await cuerpo(c))), 201),
+  );
+
+  // ── Conteo físico por ubicación (propio del WMS) ─────────────────────────
+  const idDe = (c: { req: { param: (k: string) => string | undefined } }, k = 'id') => entero(c.req.param(k), k);
+  app.get('/conteos', (c) => c.json(conteos.listar(db, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'))));
+  app.post('/conteos', async (c) => c.json(conteos.crear(db, c.get('ctx'), conteos.ConteoIn.parse(await cuerpo(c))), 201));
+  app.get('/conteos/:id', (c) => c.json(conteos.obtener(db, c.get('ctx'), idDe(c))));
+  app.put('/conteos/:id/ubicaciones/:ubicacion', async (c) =>
+    c.json(conteos.contar(db, c.get('ctx'), idDe(c), idDe(c, 'ubicacion'), conteos.ContarIn.parse(await cuerpo(c)))),
+  );
+  app.post('/conteos/:id/cerrar', (c) => c.json(conteos.cerrar(db, c.get('ctx'), idDe(c))));
+  app.post('/conteos/:id/reabrir', (c) => c.json(conteos.reabrir(db, c.get('ctx'), idDe(c))));
+  app.post('/conteos/:id/cancelar', (c) => c.json(conteos.cancelar(db, c.get('ctx'), idDe(c))));
+  app.post('/conteos/:id/aplicar', (c) => c.json(conteos.aplicar(db, c.get('ctx'), idDe(c))));
+
+  // ── Traspasos entre sucursales (el documento vive en Atlas ONE) ──────────
+  app.get('/traspasos', async (c) => c.json(await traspasos.listar(atlas, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'))));
+  app.post('/traspasos', async (c) => {
+    const clave = c.req.header('Idempotency-Key')?.trim();
+    if (!clave || clave.length > 100) throw new HttpError(400, 'Falta la cabecera Idempotency-Key.');
+    return c.json(await traspasos.enviar(db, atlas, c.get('ctx'), traspasos.TraspasoIn.parse(await cuerpo(c)), clave), 201);
+  });
+  app.get('/traspasos/:id', async (c) => c.json(await traspasos.obtener(atlas, c.get('ctx'), idDe(c))));
+  app.post('/traspasos/:id/recibir', async (c) =>
+    c.json(await traspasos.recibir(atlas, c.get('ctx'), idDe(c), traspasos.RecibirIn.parse(await cuerpo(c)))),
+  );
+  app.post('/traspasos/:id/resolver', async (c) =>
+    c.json(await traspasos.resolver(atlas, c.get('ctx'), idDe(c), traspasos.ResolverIn.parse(await cuerpo(c)))),
   );
 
   // ── Inventario de productos: existencia de Atlas ONE + ubicaciones del WMS ──

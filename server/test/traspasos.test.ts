@@ -1,0 +1,79 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { crearApp } from '../src/app.ts';
+import { AtlasClient } from '../src/atlas.ts';
+import { abrirDb } from '../src/db.ts';
+import { atlasFalso } from './atlas-falso.ts';
+
+let atlas: ReturnType<typeof atlasFalso>;
+let app: ReturnType<typeof crearApp>;
+let n = 0;
+
+async function api(metodo: string, ruta: string, body?: unknown, usuario = 'bodega', extra: Record<string, string> = {}) {
+  const res = await app.request(`/api${ruta}`, {
+    method: metodo,
+    headers: { Authorization: `Bearer tok-${usuario}`, 'X-Organization-ID': '1', ...extra, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, body: (await res.json()) as any };
+}
+const hay = (branch: number, v = 'v-camisa') => atlas.estado.existencia.get(`${branch}:${v}`) ?? 0;
+const envia = (lineas: unknown[], usuario = 'bodega', clave = `t-${++n}`, de = 10, a = 11) =>
+  api('POST', '/traspasos', { branch_id: de, destino_branch_id: a, lineas }, usuario, { 'Idempotency-Key': clave });
+
+beforeEach(() => {
+  atlas = atlasFalso();
+  app = crearApp(abrirDb(':memory:'), new AtlasClient('http://atlas', atlas.fetch));
+  atlas.estado.existencia.set('10:v-camisa', 20);
+  atlas.estado.existencia.set('10:v-pant', 5);
+});
+
+describe('traspasos', () => {
+  it('el bodeguero envía: sale del origen, queda en tránsito y no se envía doble', async () => {
+    const r = await envia([{ variant_id: 'v-camisa', cantidad: 4 }, { variant_id: 'v-camisa', cantidad: 2 }, { variant_id: 'v-pant', cantidad: 1 }], 'bodega', 'llave');
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ estado: 'EN_TRANSITO', origen: 'Centro', destino: 'Bodega Norte', sentido: 'SALE', piezas: 7, renglones: 2 });
+    expect(hay(10)).toBe(14);
+    expect(hay(11)).toBe(0);
+    const otra = await envia([{ variant_id: 'v-camisa', cantidad: 6 }], 'bodega', 'llave');
+    expect(otra.body.id).toBe(r.body.id);
+    expect(hay(10)).toBe(14);
+    const lista = (await api('GET', '/traspasos?branch_id=10')).body;
+    expect(lista.items).toHaveLength(1);
+    expect(lista.destinos).toEqual([{ id: 11, nombre: 'Bodega Norte' }]);
+  });
+
+  it('si Atlas ONE lo rechaza, dice por qué, no deja borrador y se puede corregir con la misma llave', async () => {
+    const r = await envia([{ variant_id: 'v-camisa', cantidad: 50 }], 'bodega', 'k');
+    expect(r.status).toBe(422);
+    expect(r.body.detail).toMatch(/No hay suficientes piezas/);
+    expect(atlas.estado.movimientos[0].estado).toBe('CANCELADA');
+    expect((await api('GET', '/traspasos?branch_id=10')).body.items).toEqual([]); // el cancelado no se lista
+    expect((await envia([{ variant_id: 'v-camisa', cantidad: 5 }], 'bodega', 'k')).body.estado).toBe('EN_TRANSITO');
+    expect(hay(10)).toBe(15);
+    expect((await envia([{ variant_id: 'v-camisa', cantidad: 1 }], 'bodega', 'x', 10, 10)).status).toBe(422);
+    expect((await envia([{ variant_id: 'v-camisa', cantidad: 1 }], 'bodega', 'y', 11, 10)).status).toBe(404); // no opera la 11
+  });
+
+  it('el destino recibe completo; con diferencia espera a oficina, que la aclara', async () => {
+    const t1 = (await envia([{ variant_id: 'v-camisa', cantidad: 6 }])).body;
+    // El bodeguero del origen no recibe en la otra sucursal.
+    expect((await api('POST', `/traspasos/${t1.id}/recibir`, { lineas: [] })).status).toBe(403);
+    const visto = (await api('GET', '/traspasos?branch_id=11', undefined, 'dueno')).body.items[0];
+    expect(visto).toMatchObject({ id: t1.id, sentido: 'LLEGA', estado: 'EN_TRANSITO' });
+    expect((await api('POST', `/traspasos/${t1.id}/recibir`, { lineas: [] }, 'dueno')).body.estado).toBe('RECIBIDO');
+    expect(hay(11)).toBe(6);
+
+    const t2 = (await envia([{ variant_id: 'v-camisa', cantidad: 5 }])).body;
+    const d = (await api('GET', `/traspasos/${t2.id}`)).body;
+    const linea = d.lineas[0].id;
+    const r = (await api('POST', `/traspasos/${t2.id}/recibir`, { lineas: [{ linea_id: linea, cantidad_recibida: 3 }] }, 'dueno')).body;
+    expect(r).toMatchObject({ estado: 'CON_DIFERENCIA' });
+    expect(r.lineas[0]).toMatchObject({ cantidad: 5, cantidad_recibida: 3 });
+    expect(hay(11)).toBe(9);
+    const como = { lineas: [{ linea_id: linea, resolucion: 'REGRESO' }], nota: 'Se quedaron en el camión' };
+    expect((await api('POST', `/traspasos/${t2.id}/resolver`, como)).status).toBe(403); // bodeguero no aclara
+    expect((await api('POST', `/traspasos/${t2.id}/resolver`, { lineas: [{ linea_id: linea, resolucion: 'RECHAZO' }] }, 'gerente')).status).toBe(422);
+    expect((await api('POST', `/traspasos/${t2.id}/resolver`, como, 'gerente')).body.estado).toBe('RECIBIDO');
+    expect(hay(10)).toBe(20 - 6 - 5 + 2); // las 2 que faltaron regresan al origen
+  });
+});

@@ -118,6 +118,49 @@ export interface ProductoInventario {
   disponible: number;
   ubicaciones: { ubicacion: string; cantidad: number }[];
 }
+export interface Traspaso {
+  id: number;
+  folio: string;
+  estado: 'BORRADOR' | 'EN_TRANSITO' | 'RECIBIDO' | 'CON_DIFERENCIA' | 'CANCELADA';
+  branch_id: number;
+  origen: string;
+  destino_branch_id: number | null;
+  destino: string | null;
+  sentido: 'SALE' | 'LLEGA' | null;
+  notas: string | null;
+  piezas: number;
+  creado_por: string | null;
+  enviado_at: string | null;
+  recibido_por: string | null;
+  recibido_at: string | null;
+  lineas: { id: number; variant_id: string; nombre: string; sku: string | null; cantidad: number; cantidad_recibida: number | null; resolucion: string | null }[];
+}
+export interface Conteo {
+  id: number;
+  folio: string;
+  branch_id: number;
+  alcance: string;
+  estado: 'ABIERTO' | 'CERRADO' | 'APLICADO' | 'CANCELADO';
+  a_ciegas: boolean;
+  usuario: string | null;
+  created_at: string;
+  aplicado_at: string | null;
+  aplicado_por: string | null;
+  ubicaciones: number;
+  contadas: number;
+}
+export interface ConteoDetalle extends Conteo {
+  detalle: {
+    ubicacion_id: number;
+    codigo: string;
+    contada: boolean;
+    contada_por: string | null;
+    lineas: { variant_id: string; sku: string | null; nombre: string; esperado: number | null; contado: number | null; diferencia: number | null; resultado: string | null }[];
+  }[];
+  diferencias: number | null;
+  sobrantes: number | null;
+  faltantes: number | null;
+}
 export interface LineaBitacora {
   id?: number;
   variant_id: string;
@@ -245,6 +288,21 @@ export const api = {
     tipo: 'acomodar' | 'baja',
     a: { branch_id: number; variant_id: string; ubicacion_id: number; cantidad: number; nota?: string },
   ) => pedir<{ ubicacion: string; cantidad: number; diferencia_restante: number }>('POST', `/conciliacion/${tipo}`, a),
+  traspasos: (branch_id: number) => pedir<{ items: Traspaso[]; destinos: { id: number; nombre: string }[] }>('GET', `/traspasos${qs({ branch_id })}`),
+  traspaso: (id: number) => pedir<Traspaso>('GET', `/traspasos/${id}`),
+  enviarTraspaso: (t: { branch_id: number; destino_branch_id: number; notas?: string; lineas: { variant_id: string; cantidad: number }[] }, clave: string) =>
+    pedir<Traspaso>('POST', '/traspasos', t, { 'Idempotency-Key': clave }),
+  recibirTraspaso: (id: number, lineas: { linea_id: number; cantidad_recibida: number }[]) => pedir<Traspaso>('POST', `/traspasos/${id}/recibir`, { lineas }),
+  resolverTraspaso: (id: number, lineas: { linea_id: number; resolucion: string }[], nota?: string) => pedir<Traspaso>('POST', `/traspasos/${id}/resolver`, { lineas, nota }),
+  conteos: (branch_id: number) => pedir<Conteo[]>('GET', `/conteos${qs({ branch_id })}`),
+  conteo: (id: number) => pedir<ConteoDetalle>('GET', `/conteos/${id}`),
+  crearConteo: (c: { branch_id: number; zona?: string; rack?: string; a_ciegas: boolean }) => pedir<ConteoDetalle>('POST', '/conteos', c),
+  contarUbicacion: (id: number, ubicacion: number, lineas: { variant_id: string; sku: string | null; nombre: string; cantidad: number }[]) =>
+    pedir<ConteoDetalle>('PUT', `/conteos/${id}/ubicaciones/${ubicacion}`, { lineas }),
+  cerrarConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/cerrar`),
+  reabrirConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/reabrir`),
+  cancelarConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/cancelar`),
+  aplicarConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/aplicar`),
   inventario: (f: { branch_id: number; q?: string; todas?: 1; limit?: number; offset?: number }) =>
     pedir<{ total: number; items: ProductoInventario[] }>('GET', `/inventario${qs(f)}`),
   existencias: (f: { branch_id: number; q?: string; ubicacion_id?: number; limit?: number; offset?: number }) =>

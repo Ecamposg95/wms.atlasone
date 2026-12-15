@@ -172,6 +172,55 @@ const MIGRACIONES: string[] = [
   );
   ALTER TABLE bitacora_documentos ADD COLUMN persona_user_id INTEGER;
   `,
+  // 5: conteo físico por ubicación (propio del WMS).
+  `
+  CREATE TABLE conteos (
+    id            INTEGER PRIMARY KEY,
+    org_id        INTEGER NOT NULL,
+    branch_id     INTEGER NOT NULL,
+    folio         TEXT    NOT NULL,
+    alcance       TEXT    NOT NULL,
+    a_ciegas      INTEGER NOT NULL DEFAULT 1,
+    notas         TEXT,
+    estado        TEXT    NOT NULL CHECK (estado IN ('ABIERTO', 'CERRADO', 'APLICADO', 'CANCELADO')),
+    usuario       TEXT,
+    created_at    TEXT    NOT NULL,
+    cerrado_at    TEXT,
+    aplicado_at   TEXT,
+    aplicado_por  TEXT
+  );
+  CREATE INDEX ix_conteos ON conteos (org_id, branch_id, id);
+  CREATE TABLE conteo_ubicaciones (
+    conteo_id     INTEGER NOT NULL REFERENCES conteos (id),
+    ubicacion_id  INTEGER NOT NULL REFERENCES ubicaciones (id),
+    contada       INTEGER NOT NULL DEFAULT 0,
+    contada_por   TEXT,
+    contada_at    TEXT,
+    PRIMARY KEY (conteo_id, ubicacion_id)
+  );
+  CREATE TABLE conteo_lineas (
+    id            INTEGER PRIMARY KEY,
+    conteo_id     INTEGER NOT NULL REFERENCES conteos (id),
+    ubicacion_id  INTEGER NOT NULL,
+    variant_id    TEXT    NOT NULL,
+    sku           TEXT,
+    nombre        TEXT    NOT NULL,
+    esperado_c    INTEGER NOT NULL DEFAULT 0,
+    contado_c     INTEGER,
+    resultado     TEXT,
+    UNIQUE (conteo_id, ubicacion_id, variant_id)
+  );
+  `,
+  // 6: llave de idempotencia de los traspasos enviados (el documento vive en Atlas ONE).
+  `
+  CREATE TABLE traspasos_envios (
+    org_id      INTEGER NOT NULL,
+    clave       TEXT    NOT NULL,
+    atlas_id    INTEGER NOT NULL,
+    created_at  TEXT    NOT NULL,
+    PRIMARY KEY (org_id, clave)
+  );
+  `,
 ];
 
 export type Db = DatabaseSync;

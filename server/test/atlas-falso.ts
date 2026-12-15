@@ -24,7 +24,7 @@ export function atlasFalso() {
   /** Igual que rol_confinado.py: el bodeguero solo alcanza estas rutas. */
   const CONFINADO: Record<string, string[]> = { BODEGUERO: ['/api/bodegas', '/api/auth', '/api/users/me'] };
   const estado = {
-    movimientos: [] as { id: number; folio: string; tipo: string; estado: string; branch_id: number; lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[]; notas?: string; motivo?: string; proveedor?: string; creado_por: number }[],
+    movimientos: [] as { id: number; folio: string; tipo: string; estado: string; branch_id: number; lineas: { id?: number; variant_id: string; cantidad: string; costo_unitario?: string | null; cantidad_recibida?: string; resolucion?: string }[]; notas?: string; motivo?: string; proveedor?: string; creado_por: number; destino_branch_id?: number }[],
     existencia: new Map<string, number>(), // `${branch}:${variant}` → piezas
     /** Usuarios dados de baja: dejan de venir en `GET /users/`. */
     bajas: [] as string[],
@@ -118,20 +118,106 @@ export function atlasFalso() {
     return c.json({ total: items.length, items: items.slice(offset, offset + Number(c.req.query('limit') ?? 50)) });
   });
   bodegas.post('/movimientos', async (c) => {
-    const b = await c.req.json<{ tipo: string; branch_id: number; notas?: string; motivo?: string; proveedor?: string; lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[] }>();
-    if (!['ENTRADA_PROVEEDOR', ...SALIDAS].includes(b.tipo)) return c.json({ detail: 'Tipo de movimiento desconocido.' }, 422);
+    const b = await c.req.json<{ tipo: string; branch_id: number; destino_branch_id?: number; notas?: string; motivo?: string; proveedor?: string; lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[] }>();
+    if (!['ENTRADA_PROVEEDOR', 'TRASPASO', ...SALIDAS].includes(b.tipo)) return c.json({ detail: 'Tipo de movimiento desconocido.' }, 422);
+    if (b.tipo === 'TRASPASO' && (b.destino_branch_id === b.branch_id || !sucursales.some((s) => s.id === b.destino_branch_id)))
+      return c.json({ detail: 'Elige a qué ubicación va el traspaso.' }, 422);
     if (b.lineas.some((l: { variant_id: string }) => !variantes.some((v) => v.id === l.variant_id))) return c.json({ detail: 'Producto no encontrado.' }, 404);
     const id = estado.movimientos.length + 1;
     const mov = {
-      id, folio: `ENT-${id}`, tipo: b.tipo, estado: 'BORRADOR', branch_id: b.branch_id, lineas: b.lineas, notas: b.notas,
+      id, folio: `ENT-${id}`, tipo: b.tipo, estado: 'BORRADOR', branch_id: b.branch_id, destino_branch_id: b.destino_branch_id, notas: b.notas,
+      lineas: b.tipo === 'TRASPASO' ? b.lineas.map((l, i) => ({ ...l, id: id * 100 + i })) : b.lineas,
       motivo: b.motivo, proveedor: b.proveedor, creado_por: quien(c.req.header('Authorization'))!.id,
     };
     estado.movimientos.push(mov);
-    return c.json({ id, folio: mov.folio, estado: mov.estado }, 201);
+    return c.json(completo(mov), 201);
+  });
+  type Mov = (typeof estado.movimientos)[number];
+  const nombreSuc = (id?: number) => sucursales.find((s) => s.id === id)?.nombre ?? null;
+  const completo = (m: Mov) => ({
+    id: m.id, folio: m.folio, tipo: m.tipo, estado: m.estado, branch_id: m.branch_id, ubicacion: nombreSuc(m.branch_id),
+    destino_branch_id: m.destino_branch_id ?? null, destino: nombreSuc(m.destino_branch_id), notas: m.notas ?? null,
+    piezas: String(m.lineas.reduce((s, l) => s + Number(l.cantidad), 0)), renglones: m.lineas.length,
+    lineas: m.lineas.map((l) => {
+      const v = variantes.find((x) => x.id === l.variant_id)!;
+      return { id: l.id, variant_id: l.variant_id, nombre: v.product_name, sku: v.sku, cantidad: l.cantidad, cantidad_recibida: l.cantidad_recibida ?? null, resolucion: l.resolucion ?? null };
+    }),
+  });
+  const opera = (u: { role: string; branch_id: number | null }, branch?: number) => ['ADMINISTRADOR', 'DUEÑO'].includes(u.role) || u.branch_id === branch;
+  bodegas.get('/destinos', (c) => c.json(sucursales));
+  bodegas.get('/movimientos', (c) => {
+    const branch = Number(c.req.query('branch_id'));
+    const items = estado.movimientos
+      .filter((m) => !c.req.query('tipo') || m.tipo === c.req.query('tipo'))
+      .filter((m) => m.branch_id === branch || (m.tipo === 'TRASPASO' && m.destino_branch_id === branch && !['BORRADOR', 'CANCELADA'].includes(m.estado)))
+      .reverse()
+      .map((m) => ({ ...completo(m), lineas: undefined }));
+    return c.json({ total: items.length, items });
   });
   bodegas.get('/movimientos/:id', (c) => {
     const m = estado.movimientos.find((x) => x.id === Number(c.req.param('id')));
-    return m ? c.json({ id: m.id, folio: m.folio, estado: m.estado }) : c.json({ detail: 'No existe' }, 404);
+    return m ? c.json(completo(m)) : c.json({ detail: 'No existe' }, 404);
+  });
+  bodegas.post('/movimientos/:id/enviar', (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    const m = estado.movimientos.find((x) => x.id === Number(c.req.param('id')));
+    if (!m) return c.json({ detail: 'No existe' }, 404);
+    if (m.tipo !== 'TRASPASO') return c.json({ detail: 'Solo un traspaso se envía.' }, 409);
+    if (m.estado !== 'BORRADOR') return c.json({ detail: `El documento ${m.folio} ya no es un borrador y no se puede cambiar.` }, 409);
+    if (!opera(u, m.branch_id)) return c.json({ detail: 'Solo quien opera la ubicación de origen envía el traspaso.' }, 403);
+    for (const l of m.lineas) {
+      const libre = (estado.existencia.get(`${m.branch_id}:${l.variant_id}`) ?? 0) - apartado(m.branch_id, l.variant_id, 0);
+      if (Number(l.cantidad) > libre)
+        return c.json({ detail: `No hay suficientes piezas de «${l.variant_id}»: quieres enviar ${Number(l.cantidad)} y hay ${Math.max(libre, 0)} disponibles.` }, 422);
+    }
+    for (const l of m.lineas) estado.existencia.set(`${m.branch_id}:${l.variant_id}`, (estado.existencia.get(`${m.branch_id}:${l.variant_id}`) ?? 0) - Number(l.cantidad));
+    m.estado = 'EN_TRANSITO';
+    return c.json(completo(m));
+  });
+  const sumar = (branch: number, variant: string, n: number) => estado.existencia.set(`${branch}:${variant}`, (estado.existencia.get(`${branch}:${variant}`) ?? 0) + n);
+  bodegas.post('/movimientos/:id/recibir', async (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    const m = estado.movimientos.find((x) => x.id === Number(c.req.param('id')));
+    if (!m) return c.json({ detail: 'No existe' }, 404);
+    if (m.tipo !== 'TRASPASO' || m.estado !== 'EN_TRANSITO') return c.json({ detail: `El documento ${m.folio} no está en tránsito.` }, 409);
+    if (!opera(u, m.destino_branch_id)) return c.json({ detail: 'Solo quien opera la ubicación de destino recibe el traspaso.' }, 403);
+    const b = await c.req.json<{ lineas?: { linea_id: number; cantidad_recibida: string }[] }>().catch(() => ({ lineas: [] }));
+    const contado = new Map((b.lineas ?? []).map((l) => [l.linea_id, Number(l.cantidad_recibida)]));
+    if ([...contado.keys()].some((k) => !m.lineas.some((l) => l.id === k))) return c.json({ detail: 'Hay un renglón que no es de este traspaso. Recarga el documento.' }, 422);
+    let cuadra = true;
+    for (const l of m.lineas) {
+      const recibida = contado.get(l.id!) ?? Number(l.cantidad);
+      l.cantidad_recibida = String(recibida);
+      cuadra = cuadra && recibida === Number(l.cantidad);
+      sumar(m.destino_branch_id!, l.variant_id, Math.min(recibida, Number(l.cantidad)));
+    }
+    m.estado = cuadra ? 'RECIBIDO' : 'CON_DIFERENCIA';
+    return c.json(completo(m));
+  });
+  bodegas.post('/movimientos/:id/resolver', async (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    const m = estado.movimientos.find((x) => x.id === Number(c.req.param('id')));
+    if (!m) return c.json({ detail: 'No existe' }, 404);
+    if (!['GERENTE', 'ADMINISTRADOR', 'DUEÑO'].includes(u.role)) return c.json({ detail: 'Solo administración, dueño o gerente resuelven diferencias.' }, 403);
+    if (m.tipo !== 'TRASPASO' || m.estado !== 'CON_DIFERENCIA') return c.json({ detail: `El documento ${m.folio} no tiene diferencias por resolver.` }, 409);
+    const b = await c.req.json<{ lineas: { linea_id: number; resolucion: string }[] }>();
+    const elegida = new Map(b.lineas.map((l) => [l.linea_id, l.resolucion]));
+    const conDif = m.lineas.filter((l) => Number(l.cantidad_recibida) !== Number(l.cantidad));
+    for (const l of conDif) {
+      const falta = Number(l.cantidad) - Number(l.cantidad_recibida);
+      if (!(falta > 0 ? ['MERMA', 'REGRESO', 'ERROR_CONTEO'] : ['ERROR_CONTEO', 'RECHAZO']).includes(elegida.get(l.id!) ?? ''))
+        return c.json({ detail: `Elige cómo se aclara «${l.variant_id}».` }, 422);
+    }
+    for (const l of conDif) {
+      const falta = Number(l.cantidad) - Number(l.cantidad_recibida);
+      const como = elegida.get(l.id!)!;
+      if (falta > 0 && como === 'REGRESO') sumar(m.branch_id, l.variant_id, falta);
+      else if (falta > 0 && como === 'ERROR_CONTEO') sumar(m.destino_branch_id!, l.variant_id, falta);
+      else if (falta < 0 && como === 'ERROR_CONTEO') { sumar(m.branch_id, l.variant_id, falta); sumar(m.destino_branch_id!, l.variant_id, -falta); }
+      l.resolucion = como;
+    }
+    m.estado = 'RECIBIDO';
+    return c.json(completo(m));
   });
   bodegas.post('/movimientos/:id/aplicar', (c) => {
     const m = estado.movimientos.find((x) => x.id === Number(c.req.param('id')));
