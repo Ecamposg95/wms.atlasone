@@ -17,10 +17,18 @@ export function atlasFalso() {
     { id: 10, nombre: 'Centro', tipo: 'STORE', vende: true },
     { id: 11, nombre: 'Bodega Norte', tipo: 'WAREHOUSE', vende: false },
   ];
-  const variantes = [
-    { id: 'v-camisa', sku: 'CAM-001', barcode: '7501000000011', product_name: 'Camisa lino' },
-    { id: 'v-pant', sku: 'PAN-002', barcode: null, product_name: 'Pantalón' },
+  type VarianteFalsa = { id: string; sku: string; barcode: string | null; product_name: string; product_id: string; color: string | null; size: string | null; price: number; cost: number };
+  const variantes: VarianteFalsa[] = [
+    { id: 'v-camisa', sku: 'CAM-001', barcode: '7501000000011', product_name: 'Camisa lino', product_id: 'p-camisa', color: null, size: null, price: 450, cost: 200 },
+    { id: 'v-pant', sku: 'PAN-002', barcode: null, product_name: 'Pantalón', product_id: 'p-pant', color: null, size: null, price: 600, cost: 280 },
   ];
+  type ProductoFalso = { id: string; name: string; description: string | null; unit: string; is_active: boolean; department_id: string | null; brand_id: string | null; gender: string | null; model: string | null; material: string | null };
+  const productos: ProductoFalso[] = [
+    { id: 'p-camisa', name: 'Camisa lino', description: null, unit: 'pza', is_active: true, department_id: 'd-ropa', brand_id: null, gender: null, model: null, material: null },
+    { id: 'p-pant', name: 'Pantalón', description: null, unit: 'pza', is_active: true, department_id: null, brand_id: null, gender: null, model: null, material: null },
+  ];
+  const departamentos = [{ id: 'd-ropa', name: 'Ropa' }, { id: 'd-acc', name: 'Accesorios' }];
+  const marcas = [{ id: 'm-atlas', name: 'Atlas' }];
   /** Igual que rol_confinado.py: el bodeguero solo alcanza estas rutas. */
   const CONFINADO: Record<string, string[]> = { BODEGUERO: ['/api/bodegas', '/api/auth', '/api/users/me'] };
   const estado = {
@@ -131,6 +139,173 @@ export function atlasFalso() {
     );
   });
 
+  // ── Catálogo (app/modules/products): al bodeguero ya lo detuvo el rol confinado ──
+  const CATALOGO = ['ADMINISTRADOR', 'GERENTE', 'DUEÑO', 'CAJERO'];
+  const VE_COSTOS = ['ADMINISTRADOR', 'DUEÑO'];
+  let consecutivo = 0;
+  const etiquetaVar = (v: VarianteFalsa) => [v.color, v.size].filter(Boolean).join(' / ') || 'Estándar';
+  const leerProducto = (p: ProductoFalso, u: { role: string; branch_id: number | null }, branch?: number) => {
+    const dep = departamentos.find((d) => d.id === p.department_id) ?? null;
+    const suc = branch ?? u.branch_id ?? 0;
+    return {
+      id: p.id, name: p.name, description: p.description, unit: p.unit, is_active: p.is_active, department: dep, department_name: dep?.name ?? null,
+      brand_id: p.brand_id, brand_name: marcas.find((m) => m.id === p.brand_id)?.name ?? null, gender: p.gender, model: p.model, material: p.material,
+      variants: variantes.filter((v) => v.product_id === p.id).map((v) => ({
+        id: v.id, sku: v.sku, barcode: v.barcode, variant_name: etiquetaVar(v), color: v.color, size: v.size,
+        price: v.price.toFixed(2), cost: VE_COSTOS.includes(u.role) ? v.cost.toFixed(2) : null, stock_total: String(estado.existencia.get(`${suc}:${v.id}`) ?? 0),
+      })),
+    };
+  };
+  const puedeCatalogo = (u: { role: string }) => CATALOGO.includes(u.role);
+  const nuevaVariante = (p: ProductoFalso, d: { sku?: string | null; barcode?: string | null; color?: string | null; size?: string | null; price?: string | null; cost?: string | null }, base?: VarianteFalsa) => {
+    const id = `v-n${++consecutivo}`;
+    const v: VarianteFalsa = {
+      id, sku: d.sku || `${base?.sku ?? 'SKU'}-${consecutivo}`, barcode: d.barcode || `2000000${String(consecutivo).padStart(6, '0')}`,
+      product_name: p.name, product_id: p.id, color: d.color ?? null, size: d.size ?? null,
+      price: d.price != null ? Number(d.price) : (base?.price ?? 0), cost: d.cost != null ? Number(d.cost) : (base?.cost ?? 0),
+    };
+    variantes.push(v);
+    return v;
+  };
+  const skuOcupado = (sku: string, excepto?: string) => variantes.some((v) => v.sku === sku && v.id !== excepto);
+  app.get('/departments/', (c) => c.json(departamentos));
+  app.get('/brands/', (c) => c.json(marcas.map((m) => ({ ...m, logo_url: null, is_premium: false, product_count: 0 }))));
+  app.get('/products/', (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    const q = (c.req.query('search') ?? '').toLowerCase();
+    const todos = productos
+      .filter((p) => p.is_active || c.req.query('include_inactive') === 'true')
+      .filter((p) => !q || p.name.toLowerCase().includes(q) || variantes.some((v) => v.product_id === p.id && (v.sku.toLowerCase().includes(q) || v.barcode === q)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const skip = Number(c.req.query('skip') ?? 0);
+    return c.json({ total: todos.length, items: todos.slice(skip, skip + Number(c.req.query('limit') ?? 100)).map((p) => leerProducto(p, u, Number(c.req.query('branch_id')) || undefined)) });
+  });
+  app.get('/products/sku-suggest', (c) => {
+    const sku = [c.req.query('brand'), c.req.query('name'), c.req.query('color'), c.req.query('size')].filter(Boolean).map((x) => x!.slice(0, 3).toUpperCase()).join('-');
+    return c.json({ sku, available: Boolean(sku) && !skuOcupado(sku) });
+  });
+  app.get('/products/:id', (c) => {
+    const p = productos.find((x) => x.id === c.req.param('id'));
+    return p ? c.json(leerProducto(p, quien(c.req.header('Authorization'))!)) : c.json({ detail: 'Producto no encontrado' }, 404);
+  });
+  app.post('/products/', async (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    if (!puedeCatalogo(u)) return c.json({ detail: 'No autorizado para dar de alta productos' }, 403);
+    const b = await c.req.json<Record<string, any>>();
+    if (!esAdmin(u) && !u.branch_id) return c.json({ detail: 'Solo usuarios con sucursal asignada pueden crear productos.' }, 403);
+    if (!(Number(b.price) > 0)) return c.json({ detail: 'El precio del producto debe ser mayor a cero.' }, 422);
+    if (skuOcupado(b.sku)) return c.json({ detail: `El SKU '${b.sku}' ya existe en esta organización.` }, 409);
+    if (b.department_id && !departamentos.some((d) => d.id === b.department_id)) return c.json({ detail: 'Departamento no encontrado' }, 404);
+    if (Number(b.initial_stock ?? 0) !== 0) return c.json({ detail: 'El falso no carga existencia inicial.' }, 422);
+    const p: ProductoFalso = {
+      id: `p-n${productos.length + 1}`, name: b.name, description: b.description ?? null, unit: b.unit ?? 'pza', is_active: true,
+      department_id: b.department_id ?? null, brand_id: b.brand_id ?? null, gender: b.gender ?? null, model: b.model ?? null, material: b.material ?? null,
+    };
+    productos.push(p);
+    const principal = nuevaVariante(p, b);
+    for (const v of b.extra_variants ?? []) nuevaVariante(p, v, principal);
+    return c.json(leerProducto(p, u));
+  });
+  app.put('/products/variants/:vid', async (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    if (!puedeCatalogo(u)) return c.json({ detail: 'No autorizado para editar variantes' }, 403);
+    const v = variantes.find((x) => x.id === c.req.param('vid'));
+    if (!v) return c.json({ detail: 'Variante no encontrada' }, 404);
+    const b = await c.req.json<Record<string, any>>();
+    if ('sku' in b) {
+      if (!b.sku) return c.json({ detail: 'El SKU no puede quedar vacío' }, 422);
+      if (skuOcupado(b.sku, v.id)) return c.json({ detail: `El SKU '${b.sku}' ya existe en esta organización.` }, 409);
+      v.sku = b.sku;
+    }
+    if ('barcode' in b) v.barcode = b.barcode;
+    if ('color' in b) v.color = b.color;
+    if ('size' in b) v.size = b.size;
+    if (b.price != null) {
+      if (!(Number(b.price) > 0)) return c.json({ detail: 'El precio debe ser mayor a cero.' }, 422);
+      v.price = Number(b.price);
+    }
+    if (b.cost != null && VE_COSTOS.includes(u.role)) v.cost = Number(b.cost);
+    return c.json(leerProducto(productos.find((p) => p.id === v.product_id)!, u));
+  });
+  app.delete('/products/variants/:vid', (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    if (!puedeCatalogo(u)) return c.json({ detail: 'No autorizado para retirar variantes' }, 403);
+    const i = variantes.findIndex((x) => x.id === c.req.param('vid'));
+    if (i < 0) return c.json({ detail: 'Variante no encontrada' }, 404);
+    const v = variantes[i];
+    if (variantes.filter((x) => x.product_id === v.product_id).length <= 1) return c.json({ detail: 'Es la única variante del producto; desactiva el producto en su lugar.' }, 409);
+    if ([...estado.existencia].some(([k, n]) => k.endsWith(`:${v.id}`) && n > 0)) return c.json({ detail: 'La variante tiene existencia; ajústala a cero antes de retirarla.' }, 409);
+    variantes.splice(i, 1);
+    return c.body(null, 204);
+  });
+  app.post('/products/:id/variants', async (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    if (!puedeCatalogo(u)) return c.json({ detail: 'No autorizado para crear variantes' }, 403);
+    const p = productos.find((x) => x.id === c.req.param('id'));
+    if (!p) return c.json({ detail: 'Producto no encontrado' }, 404);
+    const b = await c.req.json<{ variants: Record<string, any>[] }>();
+    const principal = variantes.find((v) => v.product_id === p.id);
+    for (const d of b.variants) {
+      if (d.sku && skuOcupado(d.sku)) return c.json({ detail: `El SKU '${d.sku}' ya existe en esta organización.` }, 409);
+      nuevaVariante(p, d, principal);
+    }
+    return c.json(leerProducto(p, u), 201);
+  });
+  app.put('/products/:id', async (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    if (!puedeCatalogo(u)) return c.json({ detail: 'No autorizado' }, 403);
+    const p = productos.find((x) => x.id === c.req.param('id'));
+    if (!p) return c.json({ detail: 'Producto no encontrado' }, 404);
+    const b = await c.req.json<Record<string, any>>();
+    // Como en Atlas ONE: reemplazar listas desde la edición borraría variantes; el WMS no debe mandarlas.
+    if ('extra_variants' in b || 'prices' in b || 'packaging_units' in b) return c.json({ detail: 'El falso no acepta listas en la edición.' }, 422);
+    for (const k of ['name', 'description', 'unit', 'department_id', 'brand_id', 'gender', 'model', 'material', 'is_active'] as const) if (b[k] != null) (p as any)[k] = b[k];
+    if (b.name) for (const v of variantes) if (v.product_id === p.id) v.product_name = b.name;
+    return c.json(leerProducto(p, u));
+  });
+  app.delete('/products/:id', (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    if (!puedeCatalogo(u)) return c.json({ detail: 'No autorizado para eliminar productos' }, 403);
+    const p = productos.find((x) => x.id === c.req.param('id'));
+    if (!p) return c.json({ detail: 'Producto no encontrado o no pertenece a su organización' }, 404);
+    p.is_active = false;
+    return c.json({ status: 'ok', message: 'Producto archivado' });
+  });
+
+  // ── Etiquetas (app/modules/labels): el ZPL lo compone Atlas ONE ──
+  const pesos = (v: VarianteFalsa) => '$' + v.price.toFixed(2);
+  const zplFalso = (v: VarianteFalsa, copias: number) => `^XA^FO12,12^FD${v.product_name} ${etiquetaVar(v)}^FS^FO12,60^BCN,48^FD${v.barcode}^FS^FO12,150^FD${v.sku} ${pesos(v)}^FS^PQ${copias}^XZ`;
+  app.post('/labels/jobs', async (c) => {
+    const b = await c.req.json<{ items: { variant_id: string; copies: number }[]; papel?: unknown }>();
+    const skipped: { variant_id: string; sku: string; reason: string }[] = [];
+    let zpl = '';
+    let labels = 0;
+    for (const i of b.items) {
+      const v = variantes.find((x) => x.id === i.variant_id);
+      if (!v) skipped.push({ variant_id: i.variant_id, sku: '', reason: 'No está en tu catálogo' });
+      else if (!v.barcode) skipped.push({ variant_id: v.id, sku: v.sku, reason: 'Sin código de barras' });
+      else { zpl += zplFalso(v, i.copies); labels += i.copies; }
+    }
+    return c.json({ content_base64: Buffer.from(zpl).toString('base64'), labels, skipped });
+  });
+  app.post('/labels/preview', async (c) => {
+    const b = await c.req.json<{ variant_id: string }>();
+    const v = variantes.find((x) => x.id === b.variant_id);
+    if (!v) return c.json({ detail: 'Variante no encontrada' }, 404);
+    if (!v.barcode) return c.json({ detail: `${v.sku}: sin código de barras` }, 422);
+    return c.json({
+      formato: '51x25', papel: {}, descripcion: '51 × 25 mm · 203 dpi', width: 408, height: 200, kind: 'CODE128', warning: '',
+      elements: [
+        { type: 'text', x: 12, y: 10, height: 26, text: v.product_name, width: null, align: 'L' },
+        { type: 'text', x: 12, y: 40, height: 22, text: etiquetaVar(v), width: null, align: 'L' },
+        { type: 'barcode', x: 12, y: 70, height: 48, bits: '1101001000010110011101100101110010011000111010111', module_width: 2, kind: 'CODE128', data: v.barcode, interpretation: v.barcode },
+        { type: 'text', x: 12, y: 160, height: 24, text: v.sku, width: null, align: 'L' },
+        { type: 'text', x: 246, y: 152, height: 34, text: pesos(v), width: 150, align: 'R' },
+      ],
+      zpl: zplFalso(v, 1),
+    });
+  });
+
   const SALIDAS = ['USO_INTERNO', 'MERMA', 'DEVOLUCION_PROVEEDOR'];
   /** Piezas de salidas por autorizar (`menos`: sin contar ese documento). */
   const apartado = (branch: number, variant: string, menos: number) =>
@@ -158,7 +333,7 @@ export function atlasFalso() {
       .map((v) => ({ v, hay: estado.existencia.get(`${branch}:${v.id}`) }))
       .filter((x) => todas || x.hay !== undefined)
       .map(({ v, hay }) => ({
-        variant_id: v.id, nombre: v.product_name, sku: v.sku, barcode: v.barcode, talla: null, color: null,
+        variant_id: v.id, nombre: v.product_name, sku: v.sku, barcode: v.barcode, talla: v.size, color: v.color,
         existencia: String(hay ?? 0), apartado: String(apartado(branch, v.id, 0)), disponible: String((hay ?? 0) - apartado(branch, v.id, 0)),
       }));
     const offset = Number(c.req.query('offset') ?? 0);

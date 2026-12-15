@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BotonCamara } from './camara';
-import { api, type ProductoInventario, type Sucursal, type Ubicacion } from '../api/wms';
+import { api, type EtiquetaVista, type ProductoInventario, type Sucursal, type Ubicacion } from '../api/wms';
+import { K_ETIQUETAR } from './productos';
+import { useSesion } from './sesion';
 import { Card } from '../components/ui';
 import { barras } from './code128';
 import { AGENTE, agente, COLA_VALIDA, guardarImpresora, leerImpresora, type Impresora } from './impresora';
@@ -14,6 +16,39 @@ import { descripcion, EtiquetaNoCabe, LIMITES, normalizar, zplAlineacion, zplGua
  * a la Zebra por el Agente de Impresión de Atlas ONE, o por la impresión del
  * navegador; la impresora y el rollo se configuran por computadora.
  */
+/** Topes del módulo de etiquetas de Atlas ONE. */
+const MAX_ATLAS = 500;
+const COPIAS_ATLAS = 99;
+const K_DISENO = 'wms_etiqueta_diseno';
+type Diseno = 'bodega' | 'atlas';
+
+/** La etiqueta de Atlas ONE tal como él la compone: mismos elementos que su ZPL. */
+function EtiquetaAtlas({ v }: { v: EtiquetaVista }) {
+  return (
+    <svg className="etiqueta et-atlas" viewBox={`0 0 ${v.width} ${v.height}`} role="img" aria-label="Etiqueta de Atlas ONE">
+      {v.elements.map((el, i) => {
+        if (el.type === 'text') {
+          const derecha = el.align === 'R' && el.width != null;
+          return <text key={i} x={derecha ? el.x + el.width! : el.x} y={el.y + el.height * 0.8} fontSize={el.height} textAnchor={derecha ? 'end' : 'start'}>{el.text}</text>;
+        }
+        const m = Math.max(1, el.module_width);
+        const rects: [number, number][] = [];
+        for (let k = 0, ini = -1; k <= el.bits.length; k++) {
+          const barra = el.bits[k] === '1';
+          if (barra && ini < 0) ini = k;
+          if (!barra && ini >= 0) { rects.push([ini, k - ini]); ini = -1; }
+        }
+        return (
+          <g key={i}>
+            {rects.map(([x, w]) => <rect key={x} x={el.x + x * m} y={el.y} width={w * m} height={el.height} shapeRendering="crispEdges" />)}
+            <text x={el.x + (el.bits.length * m) / 2} y={el.y + el.height + 18} fontSize={18} textAnchor="middle">{el.interpretation}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 const ROLLOS = [[51, 25], [51, 51], [76, 51], [100, 50], [100, 150]] as const;
 const MAX = 1000;
 const num = (n: number) => n.toLocaleString('es-MX');
@@ -55,7 +90,39 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
   const [estado, setEstado] = useState<{ tono: 'ok' | 'err'; texto: string } | null>(null);
   const [imprimiendo, setImprimiendo] = useState(false);
   const tam = { w: imp.papel.ancho_mm, h: imp.papel.alto_mm, nombre: `${imp.papel.ancho_mm} × ${imp.papel.alto_mm} mm` };
-  const [productos, setProductos] = useState<{ p: ProductoInventario; copias: string }[]>([]);
+  const [productos, setProductos] = useState<{ p: ProductoInventario; copias: string }[]>(() => {
+    // Lo que mandó la pantalla de Productos («Imprimir etiquetas»).
+    try {
+      const l = JSON.parse(sessionStorage.getItem(K_ETIQUETAR) ?? '[]') as ProductoInventario[];
+      sessionStorage.removeItem(K_ETIQUETAR);
+      return l.map((p) => ({ p, copias: String(Math.min(Math.max(Math.floor(p.existencia), 1), COPIAS_ATLAS)) }));
+    } catch {
+      return [];
+    }
+  });
+  const { sesion } = useSesion();
+  // Atlas ONE no le abre su módulo de etiquetas (con precio) al bodeguero.
+  const puedeAtlas = sesion?.usuario.role !== 'BODEGUERO';
+  const [diseno, setDisenoRaw] = useState<Diseno>(() => (puedeAtlas && localStorage.getItem(K_DISENO) !== 'bodega' ? 'atlas' : 'bodega'));
+  const setDiseno = (d: Diseno) => { setDisenoRaw(d); localStorage.setItem(K_DISENO, d); };
+  const atlasOn = tipo === 'productos' && diseno === 'atlas';
+  const [vistas, setVistas] = useState<Record<string, EtiquetaVista | string>>({});
+  const papelClave = JSON.stringify(imp.papel);
+  const idsClave = productos.map((x) => x.p.variant_id).join(',');
+  useEffect(() => {
+    if (!atlasOn || !idsClave) return;
+    let vivo = true;
+    setVistas({});
+    for (const id of idsClave.split(',').slice(0, 40))
+      api.etiquetaVista(id, JSON.parse(papelClave)).then(
+        (v) => vivo && setVistas((m) => ({ ...m, [id]: v })),
+        (e: Error) => vivo && setVistas((m) => ({ ...m, [id]: e.message })),
+      );
+    return () => { vivo = false; };
+  }, [atlasOn, idsClave, papelClave]);
+  const copiasDe = (c: string, tope: number) => Math.min(Math.max(Math.floor(Number(c)) || 0, 0), tope);
+  const lote = productos.map(({ p, copias }) => ({ p, n: copiasDe(copias, COPIAS_ATLAS), v: vistas[p.variant_id] })).filter((x) => x.n > 0);
+  const totalAtlas = lote.reduce((s, x) => s + x.n, 0);
   const [ubis, setUbis] = useState<Ubicacion[]>([]);
   const [alcance, setAlcance] = useState('');
 
@@ -82,7 +149,8 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
     });
   }, [tipo, alcance, ubis, productos, sucursal.nombre]);
   const sinCodigo = tipo === 'productos' ? productos.filter(({ p }) => !p.barcode && !p.sku) : [];
-  const demasiadas = etiquetas.length > MAX;
+  const total = atlasOn ? totalAtlas : etiquetas.length;
+  const demasiadas = atlasOn ? totalAtlas > MAX_ATLAS : etiquetas.length > MAX;
 
   const imprimir = async () => {
     setEstado(null);
@@ -90,6 +158,13 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
     if (!imp.cola) { setConfigurando(true); return setEstado({ tono: 'err', texto: 'Elige la impresora de etiquetas de esta computadora.' }); }
     setImprimiendo(true);
     try {
+      if (atlasOn) {
+        const r = await api.etiquetasAtlas(lote.map((x) => ({ variant_id: x.p.variant_id, copias: x.n })), imp.papel);
+        if (!r.etiquetas) throw new Error(`Atlas ONE no pudo componer ninguna etiqueta: ${r.omitidas.map((o) => `${o.sku || 'producto'} (${o.motivo.toLowerCase()})`).join(', ')}.`);
+        await agente.imprimirBase64(imp.cola, r.content_base64);
+        const omit = r.omitidas.length ? ` Sin imprimir: ${r.omitidas.map((o) => `${o.sku || 'producto'} (${o.motivo.toLowerCase()})`).join(', ')}.` : '';
+        return setEstado({ tono: r.omitidas.length ? 'err' : 'ok', texto: `${num(r.etiquetas)} ${r.etiquetas === 1 ? 'etiqueta enviada' : 'etiquetas enviadas'} a ${imp.cola}.${omit}` });
+      }
       await agente.imprimir(imp.cola, zplLote(etiquetas, imp.papel));
       setEstado({ tono: 'ok', texto: `${num(etiquetas.length)} ${etiquetas.length === 1 ? 'etiqueta enviada' : 'etiquetas enviadas'} a ${imp.cola}.` });
     } catch (e) {
@@ -116,7 +191,15 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
               sucursal={sucursal}
               onElegir={(p) => setProductos((l) => (l.some((x) => x.p.variant_id === p.variant_id) ? l : [...l, { p, copias: '1' }]))}
             />
-            {!productos.length && <p className="empty">Busca los productos que quieres etiquetar. La etiqueta lleva nombre, talla, color y código de barras; no lleva precio.</p>}
+            <div className="form-row">
+              <span className="muted">Diseño</span>
+              <div className="seg" role="group" aria-label="Diseño de la etiqueta">
+                <button type="button" className={diseno === 'atlas' ? 'on' : ''} aria-pressed={diseno === 'atlas'} disabled={!puedeAtlas} onClick={() => setDiseno('atlas')}>Atlas ONE, con precio</button>
+                <button type="button" className={diseno === 'bodega' ? 'on' : ''} aria-pressed={diseno === 'bodega'} onClick={() => setDiseno('bodega')}>Bodega, sin precio</button>
+              </div>
+              {!puedeAtlas && <span className="muted note">La etiqueta con precio la imprime gerencia, administración o dueño: Atlas ONE no le muestra precios al bodeguero.</span>}
+            </div>
+            {!productos.length && <p className="empty">{diseno === 'atlas' ? 'Busca los productos que quieres etiquetar. Sale la misma etiqueta que en Atlas ONE: marca, nombre, talla, código de barras y precio.' : 'Busca los productos que quieres etiquetar. La etiqueta lleva nombre, talla, color y código de barras; no lleva precio.'}</p>}
             {productos.length > 0 && (
               <ul className="contados">
                 {productos.map(({ p, copias }, i) => {
@@ -170,19 +253,33 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
       </Card>
 
       <Card
-        title={`Vista previa · ${num(etiquetas.length)} ${etiquetas.length === 1 ? 'etiqueta' : 'etiquetas'}`}
+        title={`Vista previa · ${num(total)} ${total === 1 ? 'etiqueta' : 'etiquetas'}`}
         right={
           <>
-            <button className="btn primary" disabled={!etiquetas.length || demasiadas || imprimiendo} onClick={imprimir}>
+            <button className="btn primary" disabled={!total || demasiadas || imprimiendo} onClick={imprimir}>
               {imprimiendo ? 'Enviando…' : imp.modo === 'agente' ? 'Imprimir en la Zebra' : 'Imprimir'}
             </button>
           </>
         }
       >
-        {demasiadas && <p className="err" role="alert">Son {num(etiquetas.length)} etiquetas; el máximo por impresión es {num(MAX)}.</p>}
+        {demasiadas && <p className="err" role="alert">Son {num(total)} etiquetas; el máximo por impresión es {num(atlasOn ? MAX_ATLAS : MAX)}.</p>}
         {estado && <p className={estado.tono} role={estado.tono === 'err' ? 'alert' : 'status'}>{estado.texto}</p>}
-        {!etiquetas.length && <p className="empty">Aquí verás las etiquetas antes de imprimir.</p>}
-        {etiquetas.length > 0 && (
+        {!total && <p className="empty">Aquí verás las etiquetas antes de imprimir.</p>}
+        {atlasOn && total > 0 && (
+          <>
+            {imp.modo === 'navegador' && <p className="muted note">En el diálogo de impresión elige la impresora de etiquetas, tamaño de papel {tam.nombre}, sin márgenes y escala 100%.</p>}
+            <div className="et-previa" style={{ '--et-w': `${tam.w}mm`, '--et-h': `${tam.h}mm` } as React.CSSProperties}>
+              {lote.slice(0, 12).map(({ p, n, v }) => (
+                <figure className="et-fig" key={p.variant_id}>
+                  {typeof v === 'object' ? <EtiquetaAtlas v={v} /> : <div className="etiqueta et-sin">{v ?? 'Componiendo…'}</div>}
+                  <figcaption className="muted">× {num(n)}</figcaption>
+                </figure>
+              ))}
+            </div>
+            {lote.some((x) => typeof x.v === 'string') && <p className="err" role="alert">Atlas ONE no puede componer alguna etiqueta (arriba dice por qué); esas no saldrán.</p>}
+          </>
+        )}
+        {!atlasOn && etiquetas.length > 0 && (
           <>
             {imp.modo === 'navegador' && (
               <p className="muted note">
@@ -201,7 +298,9 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
       {createPortal(
         <div id="impresion" style={{ '--et-w': `${tam.w}mm`, '--et-h': `${tam.h}mm` } as React.CSSProperties}>
           <style>{`@page { size: ${tam.w}mm ${tam.h}mm; margin: 0; }`}</style>
-          {(demasiadas ? [] : etiquetas).map((e) => <Hoja key={e.clave} e={e} />)}
+          {atlasOn
+            ? (demasiadas ? [] : lote).flatMap(({ p, n, v }) => (typeof v === 'object' ? Array.from({ length: n }, (_, i) => <EtiquetaAtlas key={`${p.variant_id}-${i}`} v={v} />) : []))
+            : (demasiadas ? [] : etiquetas).map((e) => <Hoja key={e.clave} e={e} />)}
         </div>,
         document.body,
       )}

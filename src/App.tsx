@@ -10,6 +10,7 @@ import { Escaner } from './operacion/escaner';
 import { Etiquetas } from './operacion/etiquetas';
 import { Historial } from './operacion/historial';
 import { Inicio } from './operacion/inicio';
+import { Productos } from './operacion/productos';
 import { Reacomodo } from './operacion/reacomodo';
 import { BotonTema } from './operacion/tema';
 import { Traspasos } from './operacion/traspasos';
@@ -29,6 +30,7 @@ const GRUPOS = [
     ['traspasos', 'Traspasos', 'Traspasos entre sucursales'],
   ]],
   ['Inventario', [
+    ['productos', 'Productos', 'Catálogo de productos'],
     ['inventario', 'Inventario', 'Inventario de productos'],
     ['bodega3d', 'Bodega 3D', 'Bodega en 3D'],
     ['existencias', 'Por ubicación', 'Existencias por ubicación'],
@@ -97,6 +99,7 @@ export default function App() {
   const operacion = ES_OPERACION.has(route);
   const views: Record<string, ReactNode> = {
     inicio: <ConSesion>{({ sucursal }) => <Inicio key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
+    productos: <ConSesion>{({ sucursal }) => <Productos key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     bitacora: <ConSesion>{({ sucursal }) => <Bitacora key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     recepcion: <ConSesion>{({ sucursal }) => <Recepcion key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     inventario: <ConSesion>{({ sucursal }) => <Inventario key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
