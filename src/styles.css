@@ -419,3 +419,9 @@ tr.tachado td { text-decoration: line-through; color: var(--dax-faint); }
   .cifras b { font-size: 26px; }
   .escaner-entrada .camara-grande { flex: 1 1 100%; }
 }
+
+/* Reacomodo */
+.form-row.entre { justify-content: space-between; }
+.btn.grande { min-height: 48px; padding: 0 22px; font-size: 16px; }
+.paso input[aria-invalid='true'] { border-color: var(--dax-ember-text); }
+@media (max-width: 700px) { .btn.grande { flex: 1 1 100%; } }

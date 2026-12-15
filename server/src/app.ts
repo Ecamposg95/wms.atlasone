@@ -10,6 +10,7 @@ import * as conciliacion from './conciliacion.ts';
 import * as existencias from './existencias.ts';
 import * as conteos from './conteos.ts';
 import * as personal from './personal.ts';
+import * as reacomodos from './reacomodos.ts';
 import * as recepciones from './recepciones.ts';
 import * as traspasos from './traspasos.ts';
 import * as ubicaciones from './ubicaciones.ts';
@@ -156,6 +157,12 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
   );
   app.post('/conciliacion/baja', async (c) =>
     c.json(await conciliacion.ajustar(db, atlas, c.get('ctx'), 'BAJA', conciliacion.AjusteIn.parse(await cuerpo(c))), 201),
+  );
+
+  // ── Reacomodo entre ubicaciones (propio del WMS) ─────────────────────────
+  app.get('/reacomodos', (c) => c.json(reacomodos.listar(db, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'))));
+  app.post('/reacomodos', async (c) =>
+    c.json(reacomodos.crear(db, c.get('ctx'), reacomodos.ReacomodoIn.parse(await cuerpo(c)), c.req.header('Idempotency-Key')?.slice(0, 80) || undefined), 201),
   );
 
   // ── Conteo físico por ubicación (propio del WMS) ─────────────────────────

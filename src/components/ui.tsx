@@ -50,6 +50,7 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     escaner: <path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M7.5 9v6M10.5 9v6M13.5 9v6M16.5 9v6" />,
     conteo: <path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M9 12l2 2 4-4" />,
     etiquetas: <path d="M3 12V4a1 1 0 011-1h8l9 9-9 9-9-9zM7.5 7.5v.01M13 9l-4 4M16 12l-4 4" />,
+    reacomodo: <path d="M4 5h6v6H4zM14 13h6v6h-6zM10 8h4a3 3 0 013 3v2M15 10.5l2 2.5 2-2.5" />,
     traspasos: <path d="M3 8h14M13 4l4 4-4 4M21 16H7M11 12l-4 4 4 4" />,
     menu: <path d="M4 7h16M4 12h16M4 17h16" />,
     cerrar: <path d="M6 6l12 12M18 6L6 18" />,
