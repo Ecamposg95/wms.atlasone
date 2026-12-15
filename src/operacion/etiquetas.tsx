@@ -4,7 +4,7 @@ import { BotonCamara } from './camara';
 import { api, type ProductoInventario, type Sucursal, type Ubicacion } from '../api/wms';
 import { Card } from '../components/ui';
 import { barras } from './code128';
-import { AGENTE, agente, COLA_VALIDA, guardarImpresora, leerImpresora, type Impresora } from './impresora';
+import { AGENTE, agente, COLA_VALIDA, comandoColaRaw, guardarImpresora, nombreColaRaw, leerImpresora, type EstadoCola, type Impresora } from './impresora';
 import { descripcion, EtiquetaNoCabe, LIMITES, normalizar, zplAlineacion, zplGuardar, zplLote, zplPrueba, type Papel } from './zpl';
 
 /**
@@ -286,6 +286,49 @@ function Configuracion({ imp, onCambio }: { imp: Impresora; onCambio: (i: Impres
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imp.modo]);
 
+  // ¿La cola elegida es raw? Solo avisa; imprimir sigue permitido.
+  const [estadoCola, setEstadoCola] = useState<EstadoCola | null>(null);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    setEstadoCola(null);
+    if (imp.modo !== 'agente' || conexion !== 'si' || !imp.cola) return;
+    let vigente = true;
+    void agente.estadoCola(imp.cola).then((e) => { if (vigente) setEstadoCola(e); });
+    return () => { vigente = false; };
+  }, [imp.modo, imp.cola, conexion, revision]);
+
+  const colaRaw = nombreColaRaw(colas, imp.cola);
+  const crearColaRaw = async () => {
+    if (!estadoCola?.uri) return;
+    setOcupado(true);
+    setAviso(null);
+    try {
+      const nueva = await agente.crearColaRaw(colaRaw, estadoCola.uri);
+      onCambio({ ...imp, cola: nueva });
+      setAviso({ tono: 'ok', texto: `Se creó la cola ${nueva} en modo raw y quedó elegida. Imprime la etiqueta de prueba para comprobarla.` });
+      setColas(await agente.impresoras().catch(() => colas));
+    } catch (e) {
+      setAviso({ tono: 'err', texto: (e as Error).message });
+    } finally {
+      setOcupado(false);
+      setRevision((n) => n + 1);
+    }
+  };
+
+  const reanudar = async () => {
+    setOcupado(true);
+    setAviso(null);
+    try {
+      await agente.reanudar(imp.cola);
+      setAviso({ tono: 'ok', texto: `La cola ${imp.cola} se reanudó.` });
+    } catch (e) {
+      setAviso({ tono: 'err', texto: (e as Error).message });
+    } finally {
+      setOcupado(false);
+      setRevision((n) => n + 1);
+    }
+  };
+
   const mandar = async (zpl: () => string, hecho: string) => {
     if (!imp.cola) return setAviso({ tono: 'err', texto: 'Elige primero la impresora.' });
     setOcupado(true);
@@ -339,6 +382,33 @@ function Configuracion({ imp, onCambio }: { imp: Impresora; onCambio: (i: Impres
         )}
       </div>
       {imp.modo === 'agente' && conexion === 'si' && <p className="ok" role="status">Agente de Impresión conectado · {colas.length} {colas.length === 1 ? 'impresora' : 'impresoras'} en esta computadora.</p>}
+      {imp.modo === 'agente' && conexion === 'si' && estadoCola?.raw === false && (
+        <div className="err" role="alert">
+          La cola <b className="mono">{imp.cola}</b> no está en modo <i>raw</i>: tiene controlador, y la Zebra puede imprimir el ZPL como texto o no imprimir nada.
+          {estadoCola.uri ? (
+            <>
+              {' '}El agente puede crear una cola raw, <b className="mono">{colaRaw}</b>, con la misma conexión y dejarla elegida. La cola actual no se borra.
+              <div style={{ display: 'flex', gap: 8, margin: '6px 0' }}>
+                <button className="btn" onClick={crearColaRaw} disabled={ocupado}>{ocupado ? 'Creando la cola…' : 'Crear la cola raw'}</button>
+                <button className="btn" onClick={buscar} disabled={ocupado}>Volver a revisar</button>
+              </div>
+              Si el agente no tiene permiso, quien administra la computadora puede crearla a mano:
+            </>
+          ) : (
+            <> Pide a quien administra la computadora que cree una cola raw con la conexión de la Zebra:</>
+          )}
+          <pre className="mono" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', margin: '6px 0' }}>{comandoColaRaw(colaRaw, estadoCola.uri)}</pre>
+          {!estadoCola.uri && <button className="btn" onClick={buscar}>Volver a revisar</button>}
+        </div>
+      )}
+      {imp.modo === 'agente' && conexion === 'si' && estadoCola?.pausada && (
+        <div className="err" role="alert">
+          La cola <b className="mono">{imp.cola}</b> está pausada o no acepta trabajos: lo que se mande se queda en espera y no sale ninguna etiqueta. Al reanudarla también sale lo que estaba en espera: revisa antes de volver a mandar.
+          <div style={{ marginTop: 6 }}>
+            <button className="btn" onClick={reanudar} disabled={ocupado}>{ocupado ? 'Reanudando…' : 'Reanudar'}</button>
+          </div>
+        </div>
+      )}
       {imp.modo === 'agente' && conexion === 'no' && (
         <div className="err" role="alert">
           No hay conexión con el Agente de Impresión en esta computadora.

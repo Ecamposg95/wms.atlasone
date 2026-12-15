@@ -45,6 +45,31 @@ async function pedir(ruta: string, init: RequestInit = {}, ms = 4000): Promise<R
   }
 }
 
+/** `pausada`: CUPS no la está mandando a la impresora o no acepta trabajos (`enabled` o `accepting` en falso). */
+export interface EstadoCola { raw: boolean; uri: string | null; pausada: boolean }
+
+const comillas = (t: string) => `'${t.replace(/'/g, `'\\''`)}'`;
+/** Comando para volver a crear la cola en modo raw con la misma conexión. */
+const nombreShell = (cola: string) => (/^[A-Za-z0-9_.-]+$/.test(cola) ? cola : comillas(cola));
+export function comandoColaRaw(cola: string, uri: string | null): string {
+  const nombre = nombreShell(cola);
+  return `sudo lpadmin -p ${nombre} -E -v ${comillas(uri ?? '<conexión de lpinfo -v>')} -m raw`;
+}
+
+/**
+ * Nombre de la cola raw que se crea para la Zebra: `zebra`, como en la guía de
+ * instalación del agente. Se crea aparte de la que Ubuntu da de alta sola (esa
+ * trae controlador y Ubuntu puede volver a crearla). Si `zebra` es justo la
+ * cola elegida se convierte ahí mismo; si es otra, no se pisa.
+ */
+export function nombreColaRaw(colas: string[], elegida: string): string {
+  const libre = (n: string) => n === elegida || !colas.includes(n);
+  if (libre('zebra')) return 'zebra';
+  let i = 2;
+  while (!libre(`zebra-${i}`)) i++;
+  return `zebra-${i}`;
+}
+
 export const agente = {
   async disponible(): Promise<boolean> {
     try {
@@ -65,6 +90,58 @@ export const agente = {
       throw new Error(`El agente no pudo leer las impresoras de esta computadora: ${d.error}`);
     }
     return colas;
+  },
+  /**
+   * Cómo ve el agente la cola en CUPS (`/diagnostics`). En Linux la Zebra solo
+   * recibe el ZPL si la cola es raw: el agente no fuerza `-o raw` ahí, y la
+   * cola que Ubuntu crea sola trae controlador. En macOS el agente fuerza el
+   * raw y marca todas las colas como raw; en Windows no hay colas CUPS.
+   * `null` si no hay nada que decir: sin la cola en el diagnóstico o sin
+   * respuesta. El diagnóstico nunca impide imprimir.
+   */
+  async estadoCola(cola: string): Promise<EstadoCola | null> {
+    try {
+      const r = await pedir('/diagnostics', {}, 8000);
+      if (!r.ok) return null;
+      const d = (await r.json()) as { queues?: unknown };
+      if (!Array.isArray(d.queues)) return null;
+      const q = d.queues.find((x) => (x as { name?: unknown })?.name === cola) as
+        | { is_raw?: unknown; device_uri?: unknown; enabled?: unknown; accepting?: unknown }
+        | undefined;
+      if (!q || typeof q.is_raw !== 'boolean') return null;
+      return {
+        raw: q.is_raw,
+        uri: typeof q.device_uri === 'string' && q.device_uri ? q.device_uri : null,
+        pausada: q.enabled === false || q.accepting === false,
+      };
+    } catch {
+      return null;
+    }
+  },
+  /**
+   * Crea una cola CUPS raw con la conexión de la impresora (`/printers/install`:
+   * `lpadmin -m raw`, `cupsenable`, `cupsaccept`). Devuelve el nombre que quedó.
+   */
+  async crearColaRaw(nombre: string, uri: string): Promise<string> {
+    const r = await pedir(
+      '/printers/install',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uri, queue_name: nombre, set_default: false }) },
+      30000,
+    );
+    const d = (await r.json().catch(() => ({}))) as { queue_name?: unknown; detail?: string };
+    if (!r.ok) throw new Error(`El agente no pudo crear la cola: ${d.detail ?? `respondió ${r.status}`}`);
+    return typeof d.queue_name === 'string' && d.queue_name ? d.queue_name : nombre;
+  },
+  /** Reanuda una cola pausada (`cupsenable` y `cupsaccept` en el agente). */
+  async reanudar(cola: string): Promise<void> {
+    const r = await pedir(`/printers/${encodeURIComponent(cola)}/resume`, { method: 'POST' }, 10000);
+    if (!r.ok) {
+      const d = (await r.json().catch(() => ({}))) as { detail?: string };
+      const n = nombreShell(cola);
+      throw new Error(
+        `El agente no pudo reanudar la cola (${d.detail ?? `respondió ${r.status}`}). Pide a quien administra la computadora que corra: sudo cupsenable ${n} && sudo cupsaccept ${n}`,
+      );
+    }
   },
   /** Manda el ZPL tal cual (UTF-8, por ^CI28) a la cola elegida. */
   async imprimir(cola: string, zpl: string): Promise<void> {
