@@ -4,7 +4,7 @@ import { BotonCamara } from './camara';
 import { api, type ProductoInventario, type Sucursal, type Ubicacion } from '../api/wms';
 import { Card } from '../components/ui';
 import { barras } from './code128';
-import { AGENTE, agente, COLA_VALIDA, guardarImpresora, leerImpresora, type Impresora } from './impresora';
+import { AGENTE, agente, COLA_VALIDA, comandoColaRaw, guardarImpresora, leerImpresora, type EstadoCola, type Impresora } from './impresora';
 import { descripcion, EtiquetaNoCabe, LIMITES, normalizar, zplAlineacion, zplGuardar, zplLote, zplPrueba, type Papel } from './zpl';
 
 /**
@@ -286,6 +286,16 @@ function Configuracion({ imp, onCambio }: { imp: Impresora; onCambio: (i: Impres
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imp.modo]);
 
+  // ¿La cola elegida es raw? Solo avisa; imprimir sigue permitido.
+  const [estadoCola, setEstadoCola] = useState<EstadoCola | null>(null);
+  useEffect(() => {
+    setEstadoCola(null);
+    if (imp.modo !== 'agente' || conexion !== 'si' || !imp.cola) return;
+    let vigente = true;
+    void agente.estadoCola(imp.cola).then((e) => { if (vigente) setEstadoCola(e); });
+    return () => { vigente = false; };
+  }, [imp.modo, imp.cola, conexion]);
+
   const mandar = async (zpl: () => string, hecho: string) => {
     if (!imp.cola) return setAviso({ tono: 'err', texto: 'Elige primero la impresora.' });
     setOcupado(true);
@@ -339,6 +349,14 @@ function Configuracion({ imp, onCambio }: { imp: Impresora; onCambio: (i: Impres
         )}
       </div>
       {imp.modo === 'agente' && conexion === 'si' && <p className="ok" role="status">Agente de Impresión conectado · {colas.length} {colas.length === 1 ? 'impresora' : 'impresoras'} en esta computadora.</p>}
+      {imp.modo === 'agente' && conexion === 'si' && estadoCola?.raw === false && (
+        <div className="err" role="alert">
+          La cola <b className="mono">{imp.cola}</b> no está en modo <i>raw</i>: tiene controlador, y la Zebra puede imprimir el ZPL como texto o no imprimir nada.
+          Pide a quien administra la computadora que la vuelva a crear en modo raw:
+          <pre className="mono" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', margin: '6px 0' }}>{comandoColaRaw(imp.cola, estadoCola.uri)}</pre>
+          <button className="btn" onClick={buscar}>Volver a revisar</button>
+        </div>
+      )}
       {imp.modo === 'agente' && conexion === 'no' && (
         <div className="err" role="alert">
           No hay conexión con el Agente de Impresión en esta computadora.

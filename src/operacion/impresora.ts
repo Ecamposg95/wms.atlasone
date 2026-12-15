@@ -45,6 +45,15 @@ async function pedir(ruta: string, init: RequestInit = {}, ms = 4000): Promise<R
   }
 }
 
+export interface EstadoCola { raw: boolean; uri: string | null }
+
+const comillas = (t: string) => `'${t.replace(/'/g, `'\\''`)}'`;
+/** Comando para volver a crear la cola en modo raw con la misma conexión. */
+export function comandoColaRaw(cola: string, uri: string | null): string {
+  const nombre = /^[A-Za-z0-9_.-]+$/.test(cola) ? cola : comillas(cola);
+  return `sudo lpadmin -p ${nombre} -E -v ${comillas(uri ?? '<conexión de lpinfo -v>')} -m raw`;
+}
+
 export const agente = {
   async disponible(): Promise<boolean> {
     try {
@@ -65,6 +74,27 @@ export const agente = {
       throw new Error(`El agente no pudo leer las impresoras de esta computadora: ${d.error}`);
     }
     return colas;
+  },
+  /**
+   * Cómo ve el agente la cola en CUPS (`/diagnostics`). En Linux la Zebra solo
+   * recibe el ZPL si la cola es raw: el agente no fuerza `-o raw` ahí, y la
+   * cola que Ubuntu crea sola trae controlador. En macOS el agente fuerza el
+   * raw y marca todas las colas como raw; en Windows no hay colas CUPS.
+   * `null` si no hay nada que decir: sin la cola en el diagnóstico o sin
+   * respuesta. El diagnóstico nunca impide imprimir.
+   */
+  async estadoCola(cola: string): Promise<EstadoCola | null> {
+    try {
+      const r = await pedir('/diagnostics', {}, 8000);
+      if (!r.ok) return null;
+      const d = (await r.json()) as { queues?: unknown };
+      if (!Array.isArray(d.queues)) return null;
+      const q = d.queues.find((x) => (x as { name?: unknown })?.name === cola) as { is_raw?: unknown; device_uri?: unknown } | undefined;
+      if (!q || typeof q.is_raw !== 'boolean') return null;
+      return { raw: q.is_raw, uri: typeof q.device_uri === 'string' && q.device_uri ? q.device_uri : null };
+    } catch {
+      return null;
+    }
   },
   /** Manda el ZPL tal cual (UTF-8, por ^CI28) a la cola elegida. */
   async imprimir(cola: string, zpl: string): Promise<void> {

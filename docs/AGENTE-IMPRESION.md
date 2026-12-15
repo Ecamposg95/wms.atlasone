@@ -32,8 +32,9 @@ desde el WMS. Escrito el 2026-12-14 con el WMS en producción en la versión
 | `GET /health` | ¿está vivo? | 200 |
 | `GET /printers` | impresoras de la computadora | `{ "printers": ["cola", …] }`; si no pudo leerlas (sin CUPS, sin `win32print`) responde 200 con `{ "printers": [], "error": "…" }`, y el WMS muestra ese error |
 | `POST /print` | imprimir | cuerpo `{ "printer_name": "cola", "content_base64": "…" }`; error en `detail` |
+| `GET /diagnostics` | ¿la cola elegida es raw? | `queues: [{ name, is_raw, device_uri, enabled, accepting }]` en Linux y macOS (en macOS todas salen raw); en Windows no trae colas |
 
-Atlas ONE usa además `/diagnostics`, `/printers/detect`, `/printers/install`,
+Atlas ONE usa además `/printers/detect`, `/printers/install`,
 `/printers/{cola}/uninstall|pause|resume|clear-queue` y `/drawer/open` (ver
 `frontend/src/api/printer.ts` en `atlas-one`). El WMS no las usa todavía.
 
@@ -84,9 +85,12 @@ Falta comprobar:
 4. **Que `/print` mande el ZPL crudo en Linux.** El agente **no** pasa `-o raw`
    en Linux (sí en macOS): la cola CUPS debe estar creada en modo *raw*. Ubuntu
    da de alta sola la Zebra USB con controlador (`ZTC-GX420t`), que filtra el
-   ZPL; así pasó en la caja de Eleven Boutique. `/diagnostics` dice por cola si
-   es raw (`is_raw`). Runbook: `installers/agent/README.md` §2.1 del repo del
-   agente.
+   ZPL; así pasó en la caja de Eleven Boutique. La configuración de la
+   impresora ahora consulta `/diagnostics` y, si la cola elegida no es raw,
+   avisa y muestra el `lpadmin … -m raw` con la conexión de esa cola (solo
+   avisa: no impide imprimir). Falta verlo en una caja Linux real; el agente
+   decide `is_raw` buscando «raw» en `lpstat -l -p`, así que puede equivocarse.
+   Runbook: `installers/agent/README.md` §2.1 del repo del agente.
 5. **Impresión en una Zebra física.** El ZPL solo se validó en un simulador
    (Labelary) y los códigos con un decodificador. Falta: alineación real,
    tono, lectura con el lector de la bodega, rollos de 51×25 y de ubicación.
@@ -100,8 +104,9 @@ Falta comprobar:
 - Que `/health` (o una ruta nueva) diga si el origen que pregunta está
   permitido, para que el WMS distinga «apagado» de «origen o permiso de red
   local bloqueado».
-- En el WMS: usar `/diagnostics` para avisar si la cola elegida no es *raw* o
-  está pausada, y ofrecer instalarla desde la pantalla, como Atlas ONE.
+- En el WMS: avisar también si la cola está pausada o no acepta trabajos
+  (`enabled`, `accepting` de `/diagnostics`) y ofrecer crear la cola raw desde
+  la pantalla con `/printers/install`, como Atlas ONE.
 - Tabletas Android: Atlas ONE imprime por la app puente RawBT
   (`esImpresoraAndroid` / `imprimirPorRawbt`); el WMS no lo tiene.
 
