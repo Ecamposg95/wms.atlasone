@@ -468,3 +468,4 @@ form > .form-row { margin-top: 12px; }
 .et-marca + .et-titulo { font-size: calc(var(--et-h) * 0.1); font-weight: 400; -webkit-line-clamp: 1; }
 .et-pie { display: flex; justify-content: space-between; gap: 2mm; letter-spacing: 0; }
 .et-pie span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.form-row.lectura { margin-bottom: 14px; align-items: center; }

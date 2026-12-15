@@ -17,10 +17,11 @@ import * as movimientos from './movimientos.ts';
 import * as reacomodos from './reacomodos.ts';
 import * as recepciones from './recepciones.ts';
 import * as traspasos from './traspasos.ts';
+import * as lectorEtiquetas from './lector-etiquetas.ts';
 import * as ubicaciones from './ubicaciones.ts';
 
 /** La API del WMS. Todo bajo `/api`; el frontend habla solo con ella. */
-export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: string } = {}) {
+export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: string; lector?: lectorEtiquetas.LectorEtiquetas } = {}) {
   const app = new Hono<Env>().basePath('/api');
 
   app.use('*', secureHeaders());
@@ -229,6 +230,9 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
     })),
   );
   app.get('/productos/catalogos', async (c) => c.json(await productos.catalogos(atlas, c.get('ctx'))));
+  // Foto de la etiqueta del proveedor → datos para el alta. Cualquier sesión; la foto llega ya reducida.
+  app.get('/productos/lector', (c) => c.json({ activo: !!opciones.lector }));
+  app.post('/productos/leer-etiqueta', async (c) => c.json(await lectorEtiquetas.leer(opciones.lector, lectorEtiquetas.FotoIn.parse(await cuerpo(c)))));
   app.get('/productos/sku-sugerido', async (c) => {
     const q = (k: string) => c.req.query(k) || undefined;
     return c.json(await productos.skuSugerido(atlas, c.get('ctx'), { name: q('nombre'), brand: q('marca'), model: q('modelo'), color: q('color'), size: q('talla'), gender: q('genero') }));

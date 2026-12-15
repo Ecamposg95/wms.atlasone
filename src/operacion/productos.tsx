@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { BotonCamara } from './camara';
 import { api, type Producto, type Sucursal, type VarianteProducto } from '../api/wms';
 import { Card } from '../components/ui';
@@ -116,6 +116,24 @@ export function Productos({ sucursal }: { sucursal: Sucursal }) {
   );
 }
 
+/** La foto del teléfono pesa varios MB: se reduce a 1600 px de lado mayor en JPEG antes de mandarla. */
+async function reducirFoto(archivo: File): Promise<{ media_type: string; data: string }> {
+  const img = await createImageBitmap(archivo).catch(() => { throw new Error('Ese archivo no es una imagen que se pueda leer.'); });
+  const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const lienzo = document.createElement('canvas');
+  lienzo.width = Math.round(img.width * k);
+  lienzo.height = Math.round(img.height * k);
+  lienzo.getContext('2d')!.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+  img.close();
+  // El servidor acepta hasta ~650 KB de imagen: si sale más pesada, se comprime más.
+  let data = '';
+  for (const q of [0.82, 0.65, 0.45]) {
+    data = lienzo.toDataURL('image/jpeg', q).split(',')[1];
+    if (data.length < 850_000) break;
+  }
+  return { media_type: 'image/jpeg', data };
+}
+
 type Var = { color: string; talla: string; sku: string; barcode: string; precio: string; costo: string };
 const VAR: Var = { color: '', talla: '', sku: '', barcode: '', precio: '', costo: '' };
 const aNum = (s: string) => (s.trim() === '' ? undefined : Number(s));
@@ -187,6 +205,25 @@ function Ficha({ sucursal, cat, producto, avisoInicial, onCambio, onVolver }: {
       </select>
     </label>
   );
+  // Lectura de la etiqueta del proveedor con una foto (solo en el alta).
+  const [lector, setLector] = useState(false);
+  const [leido, setLeido] = useState('');
+  const foto = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!p) api.lectorActivo().then((r) => setLector(r.activo), () => {});
+  }, [p]);
+  const leerFoto = (archivo: File | undefined) =>
+    archivo && hacer(async () => {
+      setLeido('');
+      const r = await api.leerEtiqueta(await reducirFoto(archivo));
+      const marca = r.marca ? cat.marcas.find((m) => m.nombre.trim().toLowerCase() === r.marca.toLowerCase()) : undefined;
+      // Lo leído llena lo que venga; lo que la etiqueta no trae se queda como estaba.
+      setF((a) => ({ ...a, nombre: r.nombre || a.nombre, modelo: r.modelo || a.modelo, marca_id: marca?.id ?? a.marca_id }));
+      setPrincipal((v) => ({ ...v, color: r.color || v.color, talla: r.talla || v.talla, barcode: r.codigo_barras || v.barcode }));
+      setLeido(r.texto_original);
+      setAviso('Etiqueta leída. Revisa los datos, elige la marca y pon el precio antes de crear.');
+    });
+
   const sugerir = () =>
     hacer(async () => {
       const r = await api.skuSugerido({ nombre: f.nombre, marca: cat.marcas.find((m) => m.id === f.marca_id)?.nombre, modelo: f.modelo, color: principal.color, talla: principal.talla });
@@ -241,6 +278,13 @@ function Ficha({ sucursal, cat, producto, avisoInicial, onCambio, onVolver }: {
       <Card title={p ? p.nombre : 'Nuevo producto'} right={<button className="btn" onClick={() => onVolver()}>Volver al catálogo</button>}>
         {aviso && <p className="ok" role="status">{aviso}</p>}
         {error && <p className="err" role="alert">{error}</p>}
+        {!p && lector && (
+          <div className="form-row lectura">
+            <input ref={foto} type="file" accept="image/*" capture="environment" className="sr" aria-label="Foto de la etiqueta del proveedor" onChange={(e) => { void leerFoto(e.target.files?.[0]); e.target.value = ''; }} />
+            <button type="button" className="btn primary" disabled={ocupado} onClick={() => foto.current?.click()}>{ocupado ? 'Leyendo…' : 'Leer etiqueta con foto'}</button>
+            <span className="muted note">{leido ? <>La etiqueta dice: <span className="mono">{leido}</span></> : 'Toma una foto de la etiqueta del proveedor (aunque esté en chino) y se llenan modelo, producto, color y talla.'}</span>
+          </div>
+        )}
         <form onSubmit={guardar}>
           <div className="form-grid campos">
             {dato('nombre', 'Nombre', { required: true, maxLength: 200 })}

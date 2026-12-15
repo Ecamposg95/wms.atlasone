@@ -102,3 +102,14 @@ docker ps --filter name=wms-atlasone        # STATUS debe decir (healthy)
 docker logs --tail 50 wms-atlasone
 ls -lht /srv/backups/wms | head -3
 ```
+
+## Lectura de etiquetas con foto (opcional)
+
+El alta de Productos puede leer la etiqueta del proveedor con una foto. Usa la API de Claude y necesita una llave:
+
+1. Crear una llave en la consola de Anthropic (platform.claude.com), de preferencia en un espacio de trabajo solo para el WMS y con tope de gasto.
+2. En el servidor, escribirla en `/srv/apps/wms-atlasone/.env` (permisos 600): `ANTHROPIC_API_KEY=...`. No va en el repo ni en el chat.
+3. El `docker-compose.yml` del servidor debe tener la línea `ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}` (ya está en `deploy/docker-compose.yml`).
+4. `docker compose up -d` en esa carpeta (solo recrea el contenedor del WMS).
+
+Sin la llave todo lo demás funciona igual; el botón «Leer etiqueta con foto» no aparece. Cada lectura es una llamada al modelo `claude-opus-5-5` con una imagen reducida (~300 KB).
