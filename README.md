@@ -83,7 +83,8 @@ En un build de producción **la demo no aparece**: solo Recepción, Ubicaciones,
 - **Inventario**: todos los productos de la sucursal con talla, color, SKU y código de barras; la existencia, lo apartado y lo disponible según Atlas ONE, y en qué ubicaciones del WMS están. Solo lectura.
 - **Traspasos**: enviar mercancía a otra sucursal, recibir lo que llega y aclarar diferencias, con las reglas de Atlas ONE (el documento vive allá). Envía y recibe quien opera la sucursal, incluido el bodeguero; las diferencias las aclara gerencia, administración o el dueño. Al enviar se elige de qué ubicación sale cada producto y al recibir en cuál se acomoda (una para todo o una por producto); el WMS las actualiza cuando Atlas ONE acepta el paso. Lo que va sin ubicación se ajusta después en Conciliación, igual que las piezas que regresan al aclarar una diferencia.
 - **Bodega 3D**: la bodega armada con sus ubicaciones (zona, rack, nivel, posición); el color dice cuántas piezas hay. Se gira, se acerca, se filtra por nivel y se busca un producto para ver dónde está. Canvas 2D propio, sin WebGL ni librerías.
-- **Conteo**: conteo físico por ubicación, con escáner y a ciegas si se quiere. Es propio del WMS y lo usa cualquier rol de bodega. Al aplicar corrige dónde está cada pieza; no cambia la existencia de Atlas ONE (allá el conteo es solo de administración y dueño) y lo que no cuadre aparece en Conciliación. Una ubicación que se movió después de contarla se omite.
+- **Conteo**: conteo físico por ubicación, con escáner y a ciegas si se quiere. Es propio del WMS y lo usa cualquier rol de bodega. Al aplicar corrige dónde está cada pieza; la existencia de Atlas ONE no cambia sola. Una ubicación que se movió después de contarla se omite.
+- **Ajuste de Atlas ONE desde un conteo**: con el conteo aplicado, administración o dueño pueden llevar a Atlas ONE lo que el conteo halló de más o de menos (queda en su kardex como «Conteo WMS CNT-…»). El servidor calcula la cantidad: nunca pasa de lo que halló el conteo ni de la diferencia vigente con Atlas ONE, así que una venta ya registrada no se descuenta dos veces. Un ajuste por conteo y producto; si la respuesta de Atlas ONE se pierde queda «por verificar» y se resuelve leyendo su kardex, sin reenviar a ciegas. Es lo único del WMS que cambia la existencia total del core.
 - **Reacomodo**: pasar piezas de una ubicación a otra en tres pasos (de dónde, qué, a dónde), con cámara o lector; «Mover todo» vacía una ubicación. Deja folio `REA-…` e historial. Solo cambia dónde está cada pieza en el WMS; la existencia en Atlas ONE no cambia. Lo hace cualquier rol de bodega.
 - **Historial de movimientos**: cada cambio que el WMS hizo en una ubicación, con fecha, producto, cantidad, saldo, documento que lo causó (recepción, bitácora, reacomodo, traspaso, conteo, conciliación) y quién. Filtros por texto, tipo, documento y fechas; descarga en CSV. Solo lectura, para cualquier rol de bodega.
 - **Tema claro y oscuro**: botón de sol/luna en el menú y en la entrada. Sin elección, sigue al sistema; se guarda por navegador. La interfaz es la referencia de UI de Atlas: ver [`docs/UI-REFERENCIA.md`](docs/UI-REFERENCIA.md).
@@ -129,6 +130,5 @@ Solo en desarrollo (o con `VITE_MOSTRAR_DEMO=1`).
 
 ## Siguientes pasos
 
-1. **Ajuste de existencia en Atlas ONE desde un conteo** (hoy solo administración y dueño, en Atlas ONE).
-2. **Postgres** en lugar de SQLite cuando haya más de un proceso.
-3. **Llave de servidor** (como `channel_keys` de Atlas ONE) para lectores RFID y procesos sin usuario.
+1. **Postgres** en lugar de SQLite cuando haya más de un proceso.
+2. **Llave de servidor** (como `channel_keys` de Atlas ONE) para lectores RFID y procesos sin usuario.

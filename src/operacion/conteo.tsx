@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { AjusteAtlas } from './ajuste-atlas';
 import { BotonCamara } from './camara';
 import { api, type Conteo as Cnt, type ConteoDetalle, type Sucursal, type Ubicacion, type Variante } from '../api/wms';
 import { Card, Pill } from '../components/ui';
@@ -82,7 +83,7 @@ function Nuevo({ sucursal, ubis, onCreado }: { sucursal: Sucursal; ubis: Ubicaci
   return (
     <Card title="Nuevo conteo">
       <p className="muted note">
-        Se cuenta lo que hay en cada ubicación. Al aplicar, el WMS corrige dónde está cada pieza; la existencia de Atlas ONE no cambia y lo que no cuadre aparece en Conciliación.
+        Se cuenta lo que hay en cada ubicación. Al aplicar, el WMS corrige dónde está cada pieza; la existencia de Atlas ONE no cambia sola: administración o dueño pueden ajustarla después desde el conteo, y lo demás aparece en Conciliación.
       </p>
       <form className="form-row" onSubmit={empezar}>
         <label className="field">
@@ -162,8 +163,8 @@ function VistaConteo({ id, sucursal, onVolver }: { id: number; sucursal: Sucursa
         )}
         {c.estado === 'APLICADO' && (
           <p className="ok" role="status">
-            Aplicado por {c.aplicado_por} el {fecha(c.aplicado_at!)}.{omitidas ? ` ${omitidas} renglones se omitieron porque la ubicación se movió después de contarla.` : ''}{' '}
-            Revisa en <a className="enlace" href="#/conciliacion">Conciliación</a> si el total cuadra con Atlas ONE.
+            Aplicado el {fecha(c.aplicado_at!)} por {c.aplicado_por}.{omitidas ? ` ${omitidas} renglones se omitieron porque la ubicación se movió después de contarla.` : ''}{' '}
+            Abajo puedes llevar la diferencia a Atlas ONE; lo demás se revisa en <a className="enlace" href="#/conciliacion">Conciliación</a>.
           </p>
         )}
       </Card>
@@ -216,6 +217,7 @@ function VistaConteo({ id, sucursal, onVolver }: { id: number; sucursal: Sucursa
             )}
             {pendientes.length > 0 && <p className="muted note">Sin contar (no se tocan): {pendientes.map((u) => u.codigo).join(', ')}.</p>}
           </Card>
+          {c.estado === 'APLICADO' && difs.length > 0 && <AjusteAtlas conteoId={c.id} sucursal={sucursal} />}
         </>
       )}
     </>

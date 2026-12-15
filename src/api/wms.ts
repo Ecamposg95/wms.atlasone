@@ -177,6 +177,25 @@ export interface Conteo {
   ubicaciones: number;
   contadas: number;
 }
+export interface LineaAjusteAtlas {
+  variant_id: string;
+  sku: string | null;
+  nombre: string;
+  conteo: number;
+  atlas: number;
+  wms: number;
+  propuesto: number;
+  estado: 'PROPUESTO' | 'NADA' | 'HECHO' | 'POR_VERIFICAR';
+  motivo: string | null;
+  hecho: { cantidad: number; atlas_despues: number | null; usuario: string; at: string } | null;
+}
+export interface AjusteAtlas {
+  conteo_id: number;
+  folio: string;
+  lineas: LineaAjusteAtlas[];
+}
+type AjusteAtlasHecho = AjusteAtlas & { errores: { variant_id: string; detalle: string }[]; aplicado?: boolean };
+
 export interface ConteoDetalle extends Conteo {
   detalle: {
     ubicacion_id: number;
@@ -336,6 +355,9 @@ export const api = {
   reabrirConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/reabrir`),
   cancelarConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/cancelar`),
   aplicarConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/aplicar`),
+  ajusteAtlas: (id: number) => pedir<AjusteAtlas>('GET', `/conteos/${id}/ajuste-atlas`),
+  ajustarAtlas: (id: number, variantes: string[]) => pedir<AjusteAtlasHecho>('POST', `/conteos/${id}/ajuste-atlas`, { variantes }),
+  verificarAjusteAtlas: (id: number, variant_id: string) => pedir<AjusteAtlasHecho>('POST', `/conteos/${id}/ajuste-atlas/verificar`, { variant_id }),
   inventario: (f: { branch_id: number; q?: string; todas?: 1; limit?: number; offset?: number }) =>
     pedir<{ total: number; items: ProductoInventario[] }>('GET', `/inventario${qs(f)}`),
   existencias: (f: { branch_id: number; q?: string; ubicacion_id?: number; limit?: number; offset?: number }) =>

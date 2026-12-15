@@ -42,7 +42,7 @@ interface Fila {
   pendientes: string[];
 }
 
-async function calcular(db: Db, atlas: AtlasClient, ctx: Contexto, branchId: number): Promise<Map<string, Fila>> {
+export async function calcular(db: Db, atlas: AtlasClient, ctx: Contexto, branchId: number): Promise<Map<string, Fila>> {
   exigirSucursal(ctx, branchId);
   const org = ctx.sesion.orgId;
   const filas = new Map<string, Fila>();
