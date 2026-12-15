@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { BotonCamara } from './camara';
 import { api, type ProductoInventario, type Sucursal, type Ubicacion } from '../api/wms';
 import { Card } from '../components/ui';
 import { barras } from './code128';
@@ -236,7 +237,10 @@ function BuscarProducto({ sucursal, onElegir }: { sucursal: Sucursal; onElegir: 
     <div className="linea">
       <label className="field buscador">
         <span>Producto (nombre, SKU o código de barras)</span>
-        <input value={q} onChange={(e) => { setQ(e.target.value); setError(''); }} placeholder="Escribe o escanea" autoComplete="off" aria-label="Producto a etiquetar" />
+        <div className="con-camara">
+          <input value={q} onChange={(e) => { setQ(e.target.value); setError(''); }} placeholder="Escribe o escanea" autoComplete="off" aria-label="Producto a etiquetar" />
+          <BotonCamara onCodigo={(c) => { setQ(c); setError(''); }} titulo="Escanear producto" />
+        </div>
         {op.length > 0 && (
           <ul className="opciones">
             {op.map((p) => (

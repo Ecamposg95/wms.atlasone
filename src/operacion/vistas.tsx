@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { BotonCamara } from './camara';
 import { api, type Existencia, type ProductoInventario, type LineaRecepcion, type Recepcion as Rec, type Sucursal, type Ubicacion, type Variante } from '../api/wms';
 import { Card, Pill } from '../components/ui';
 
@@ -201,6 +202,18 @@ function AgregarLinea({ branchId, ubicaciones, onAgregar }: { branchId: number; 
     setTimeout(() => cantidadRef.current?.focus());
   };
 
+  /** Código leído con la cámara: si es de un solo producto, queda elegido. */
+  const porCodigo = (codigo: string) => {
+    setVariante(null);
+    setQ(codigo);
+    setError('');
+    api.catalogo(branchId, codigo).then((r) => {
+      const exacto = r.filter((v) => v.barcode === codigo || v.sku?.toUpperCase() === codigo.toUpperCase());
+      if (exacto.length === 1 || r.length === 1) elegir(exacto[0] ?? r[0]);
+      else if (!r.length) setError(`Ningún producto coincide con «${codigo}».`);
+    }, (e: Error) => setError(e.message));
+  };
+
   const agregar = (e: FormEvent) => {
     e.preventDefault();
     setError('');
@@ -227,6 +240,7 @@ function AgregarLinea({ branchId, ubicaciones, onAgregar }: { branchId: number; 
     <form className="linea" onSubmit={agregar}>
       <div className="buscador field">
         <span>Producto (nombre, SKU o código de barras)</span>
+        <div className="con-camara">
         <input
           value={q}
           onChange={(e) => {
@@ -241,7 +255,10 @@ function AgregarLinea({ branchId, ubicaciones, onAgregar }: { branchId: number; 
           }}
           placeholder="Escribe o escanea"
           autoComplete="off"
+          aria-label="Producto recibido"
         />
+        <BotonCamara onCodigo={porCodigo} titulo="Escanear producto" />
+        </div>
         {opciones.length > 0 && (
           <ul className="opciones" role="listbox">
             {opciones.map((v) => (
@@ -264,7 +281,10 @@ function AgregarLinea({ branchId, ubicaciones, onAgregar }: { branchId: number; 
       </label>
       <label className="field">
         <span>Ubicación</span>
-        <input list="ubicaciones-activas" value={ubicacion} onChange={(e) => setUbicacion(e.target.value)} placeholder="A-01-1-1" autoComplete="off" />
+        <div className="con-camara">
+          <input list="ubicaciones-activas" value={ubicacion} onChange={(e) => setUbicacion(e.target.value)} placeholder="A-01-1-1" autoComplete="off" />
+          <BotonCamara onCodigo={(c) => setUbicacion(c.toUpperCase())} titulo="Escanear ubicación" />
+        </div>
         <datalist id="ubicaciones-activas">
           {ubicaciones.map((u) => (
             <option key={u.id} value={u.codigo} />
@@ -499,7 +519,10 @@ export function Existencias({ sucursal }: { sucursal: Sucursal }) {
       right={
         <label className="field">
           <span className="sr">Buscar</span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ubicación, SKU o producto" />
+          <div className="con-camara">
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ubicación, SKU o producto" />
+            <BotonCamara onCodigo={setQ} titulo="Buscar por código" />
+          </div>
         </label>
       }
     >
@@ -568,7 +591,10 @@ export function Inventario({ sucursal }: { sucursal: Sucursal }) {
           </label>
           <label className="field">
             <span className="sr">Buscar</span>
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Producto, SKU o código de barras" />
+            <div className="con-camara">
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Producto, SKU o código de barras" />
+              <BotonCamara onCodigo={setQ} titulo="Buscar por código" />
+            </div>
           </label>
         </>
       }

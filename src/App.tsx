@@ -6,6 +6,7 @@ import { ConSesion, useSesion } from './operacion/sesion';
 import { Bitacora } from './operacion/bitacora';
 import { Conciliacion } from './operacion/conciliacion';
 import { Conteo } from './operacion/conteo';
+import { Escaner } from './operacion/escaner';
 import { Etiquetas } from './operacion/etiquetas';
 import { Traspasos } from './operacion/traspasos';
 import { Existencias, Inventario, Recepcion, Ubicaciones } from './operacion/vistas';
@@ -27,6 +28,7 @@ const GRUPOS = [
     ['conciliacion', 'Conciliación', 'Conciliación con Atlas ONE'],
   ]],
   ['Herramientas', [
+    ['escaner', 'Escáner', 'Escáner de códigos'],
     ['etiquetas', 'Etiquetas', 'Etiquetas'],
     ['ubicaciones', 'Ubicaciones', 'Ubicaciones'],
   ]],
@@ -91,6 +93,7 @@ export default function App() {
     ubicaciones: <ConSesion>{({ sucursal }) => <Ubicaciones key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     existencias: <ConSesion>{({ sucursal }) => <Existencias key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     bodega3d: <ConSesion>{({ sucursal }) => <Suspense fallback={<p className="empty">Cargando la bodega…</p>}><Bodega3D key={sucursal.id} sucursal={sucursal} /></Suspense>}</ConSesion>,
+    escaner: <ConSesion>{({ sucursal }) => <Escaner key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     etiquetas: <ConSesion>{({ sucursal }) => <Etiquetas key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     traspasos: <ConSesion>{({ sucursal }) => <Traspasos key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     conteo: <ConSesion>{({ sucursal }) => <Conteo key={sucursal.id} sucursal={sucursal} />}</ConSesion>,

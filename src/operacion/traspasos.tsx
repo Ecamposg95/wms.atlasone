@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { BotonCamara } from './camara';
 import { api, type Sucursal, type Traspaso, type Variante } from '../api/wms';
 import { Card, Pill } from '../components/ui';
 import { useSesion } from './sesion';
@@ -110,6 +111,14 @@ function Enviar({ sucursal, destinos, onEnviado }: { sucursal: Sucursal; destino
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, sucursal.id]);
 
+  /** Con la cámara abierta se leen varios seguidos: cada código se resuelve por su cuenta. */
+  const porCodigo = (codigo: string) => {
+    api.catalogo(sucursal.id, codigo).then((r) => {
+      const exacto = r.filter((v) => v.barcode === codigo || v.sku?.toUpperCase() === codigo.toUpperCase());
+      if (exacto.length === 1 || r.length === 1) agregar(exacto[0] ?? r[0]);
+      else setQ(codigo);
+    }, () => setQ(codigo));
+  };
   const agregar = (v: Variante) => {
     setRenglones((rs) => (rs.some((r) => r.v.variant_id === v.variant_id)
       ? rs.map((r) => (r.v.variant_id === v.variant_id ? { ...r, cantidad: String((Number(r.cantidad) || 0) + 1) } : r))
@@ -166,7 +175,10 @@ function Enviar({ sucursal, destinos, onEnviado }: { sucursal: Sucursal; destino
         <div className="linea">
           <label className="field buscador">
             <span>Producto (nombre, SKU o código de barras)</span>
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Escribe o escanea; cada escaneo suma una pieza" autoComplete="off" aria-label="Producto a enviar" />
+            <div className="con-camara">
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Escribe o escanea; cada escaneo suma una pieza" autoComplete="off" aria-label="Producto a enviar" />
+              <BotonCamara onCodigo={porCodigo} continuo titulo="Escanear productos a enviar" />
+            </div>
             {op.length > 0 && (
               <ul className="opciones">
                 {op.map((v) => (

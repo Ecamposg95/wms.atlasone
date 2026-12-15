@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { BotonCamara } from './camara';
 import { api, type Conteo as Cnt, type ConteoDetalle, type Sucursal, type Ubicacion, type Variante } from '../api/wms';
 import { Card, Pill } from '../components/ui';
 
@@ -225,18 +226,24 @@ function VistaConteo({ id, sucursal, onVolver }: { id: number; sucursal: Sucursa
 function Elegir({ c, onElegir }: { c: ConteoDetalle; onElegir: (id: number) => void }) {
   const [codigo, setCodigo] = useState('');
   const [error, setError] = useState('');
+  const ir = (texto: string) => {
+    const u = c.detalle.find((x) => x.codigo === texto.trim().toUpperCase());
+    if (!u) return setError(`${texto.trim().toUpperCase()} no es parte de este conteo.`);
+    onElegir(u.ubicacion_id);
+  };
   const buscar = (e: FormEvent) => {
     e.preventDefault();
-    const u = c.detalle.find((x) => x.codigo === codigo.trim().toUpperCase());
-    if (!u) return setError(`${codigo.trim().toUpperCase()} no es parte de este conteo.`);
-    onElegir(u.ubicacion_id);
+    ir(codigo);
   };
   return (
     <Card title="Elige la ubicación a contar">
       <form className="form-row" onSubmit={buscar}>
         <label className="field">
           <span className="sr">Código de la ubicación</span>
-          <input value={codigo} onChange={(e) => { setCodigo(e.target.value); setError(''); }} placeholder="Escanea o escribe la ubicación" autoFocus autoComplete="off" />
+          <div className="con-camara">
+            <input value={codigo} onChange={(e) => { setCodigo(e.target.value); setError(''); }} placeholder="Escanea o escribe la ubicación" autoFocus autoComplete="off" />
+            <BotonCamara onCodigo={(t) => { setCodigo(t.toUpperCase()); ir(t); }} titulo="Escanear ubicación" />
+          </div>
         </label>
         <button className="btn">Contar</button>
       </form>
@@ -280,9 +287,12 @@ function Captura({
     campo.current?.focus();
   };
   /** Enter (o el escáner): si el código es de un solo producto, suma una pieza. */
-  const escanear = async (e: FormEvent) => {
+  const escanear = (e: FormEvent) => {
     e.preventDefault();
-    const texto = q.trim();
+    void porCodigo(q);
+  };
+  const porCodigo = async (codigo: string) => {
+    const texto = codigo.trim();
     if (texto.length < 2) return;
     try {
       const r = await api.catalogo(sucursal.id, texto);
@@ -312,7 +322,10 @@ function Captura({
       <form className="linea" onSubmit={escanear}>
         <label className="field buscador">
           <span>Producto (escanea el código de barras o escribe nombre o SKU)</span>
-          <input ref={campo} value={q} onChange={(e) => { setQ(e.target.value); setOpciones([]); }} placeholder="Cada escaneo suma una pieza" autoFocus autoComplete="off" aria-label="Producto a contar" />
+          <div className="con-camara">
+            <input ref={campo} value={q} onChange={(e) => { setQ(e.target.value); setOpciones([]); }} placeholder="Cada escaneo suma una pieza" autoFocus autoComplete="off" aria-label="Producto a contar" />
+            <BotonCamara onCodigo={porCodigo} continuo titulo={`Contar ${ubicacion.codigo}`} />
+          </div>
           {opciones.length > 0 && (
             <ul className="opciones">
               {opciones.map((v) => (
