@@ -31,7 +31,7 @@ export class AgenteSinConexion extends Error {
   constructor() {
     super(
       `No se pudo conectar con el Agente de Impresión (${AGENTE}). Revisa que esté abierto en esta computadora y que hayas aceptado su certificado: ` +
-        `abre ${AGENTE} una vez en el navegador y acepta la advertencia. Si ya lo hiciste, el agente debe permitir el sitio ${location.origin} (se instala con --origins).`,
+        `abre ${AGENTE} una vez en el navegador y acepta la advertencia. Si ya lo hiciste, permite el «Acceso a la red local» para ${location.origin} en Chrome (icono junto a la dirección).`,
     );
   }
 }
@@ -56,9 +56,15 @@ export const agente = {
   async impresoras(): Promise<string[]> {
     const r = await pedir('/printers');
     if (!r.ok) throw new Error(`El agente respondió ${r.status} al pedir las impresoras.`);
-    const d = (await r.json()) as { printers?: unknown } | unknown[];
+    // El agente responde `{printers: string[]}`; si no pudo leerlas (sin CUPS, sin
+    // win32print) manda la lista vacía y el motivo en `error`, con status 200.
+    const d = (await r.json()) as { printers?: unknown; error?: unknown } | unknown[];
     const lista = Array.isArray(d) ? d : Array.isArray(d.printers) ? d.printers : [];
-    return lista.map((x) => (typeof x === 'string' ? x : String((x as { name?: string })?.name ?? ''))).filter(Boolean);
+    const colas = lista.map((x) => (typeof x === 'string' ? x : String((x as { name?: string })?.name ?? ''))).filter(Boolean);
+    if (!colas.length && !Array.isArray(d) && typeof d.error === 'string' && d.error) {
+      throw new Error(`El agente no pudo leer las impresoras de esta computadora: ${d.error}`);
+    }
+    return colas;
   },
   /** Manda el ZPL tal cual (UTF-8, por ^CI28) a la cola elegida. */
   async imprimir(cola: string, zpl: string): Promise<void> {

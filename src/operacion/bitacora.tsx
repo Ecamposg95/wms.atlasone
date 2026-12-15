@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { BotonCamara } from './camara';
 import { api, type DiaBitacora, type DocumentoBitacora, type LineaBitacora, type Persona, type Sucursal, type Ubicacion, type Variante } from '../api/wms';
 import { Card, Pill } from '../components/ui';
 import { useSesion } from './sesion';
@@ -345,6 +346,18 @@ function AgregarRenglon({
     setTimeout(() => cantidadRef.current?.focus());
   };
 
+  /** Código leído con la cámara: si es de un solo producto, queda elegido. */
+  const porCodigo = (codigo: string) => {
+    setVariante(null);
+    setQ(codigo);
+    setError('');
+    api.catalogo(branchId, codigo).then((r) => {
+      const exacto = r.filter((v) => v.barcode === codigo || v.sku?.toUpperCase() === codigo.toUpperCase());
+      if (exacto.length === 1 || r.length === 1) elegir(exacto[0] ?? r[0]);
+      else if (!r.length) setError(`Ningún producto coincide con «${codigo}».`);
+    }, (e: Error) => setError(e.message));
+  };
+
   const agregar = (e: FormEvent) => {
     e.preventDefault();
     setError('');
@@ -366,6 +379,7 @@ function AgregarRenglon({
     <form className="linea" onSubmit={agregar}>
       <div className="buscador field">
         <span>Producto (nombre, SKU o código de barras)</span>
+        <div className="con-camara">
         <input
           ref={buscarRef}
           value={q}
@@ -383,6 +397,8 @@ function AgregarRenglon({
           autoComplete="off"
           aria-label={`Producto de ${lado}`}
         />
+        <BotonCamara onCodigo={porCodigo} titulo="Escanear producto" />
+        </div>
         {opciones.length > 0 && (
           <ul className="opciones" role="listbox">
             {opciones.map((v) => (

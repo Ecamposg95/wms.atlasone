@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BotonCamara } from './camara';
 import { api, type Existencia, type Sucursal, type Ubicacion } from '../api/wms';
 import { Card, Icon } from '../components/ui';
 
@@ -334,7 +335,10 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
           <>
             <label className="field">
               <span className="sr">Buscar</span>
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Producto, SKU o ubicación" />
+              <div className="con-camara">
+                <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Producto, SKU o ubicación" />
+                <BotonCamara onCodigo={setQ} titulo="Buscar por código" />
+              </div>
             </label>
             <label className="field">
               <span className="sr">Ubicación</span>

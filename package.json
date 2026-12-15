@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.12",
+    "@zxing/library": "^0.23.0",
     "hono": "^5.0.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
