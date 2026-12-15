@@ -449,3 +449,18 @@ td .enlace:hover { text-decoration: underline; }
 .pendientes a span { flex: 1; min-width: 0; }
 .pendientes a b { font-weight: 500; color: var(--dax-ember-text); }
 a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: 8px; color: var(--dax-ink); }
+
+/* Productos: bloques del formulario. */
+h3.sub { margin: 18px 0 8px; font-size: 14px; font-weight: 500; color: var(--dax-muted); letter-spacing: 0.02em; }
+.extra { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--dax-well); display: grid; gap: 10px; }
+.extra h3.sub { margin: 0; }
+.form-row.fin { justify-content: flex-end; flex-wrap: nowrap; }
+
+/* Etiqueta con el diseño de Atlas ONE: SVG en puntos de impresora, siempre negro sobre blanco. */
+svg.et-atlas { display: block; background: #fff; fill: #000; font-family: Arial, Helvetica, sans-serif; padding: 0; }
+.et-fig { margin: 0; display: grid; gap: 4px; justify-items: start; }
+.et-fig figcaption { font-size: 12px; }
+div.etiqueta.et-sin { display: grid; place-items: center; text-align: center; font-size: 11px; padding: 4px; }
+.form-grid.campos { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 12px; }
+.extra > .btn { justify-self: start; }
+form > .form-row { margin-top: 12px; }

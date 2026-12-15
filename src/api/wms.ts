@@ -177,6 +177,46 @@ export interface Conteo {
   ubicaciones: number;
   contadas: number;
 }
+export interface VarianteProducto {
+  id: string;
+  sku: string;
+  barcode: string | null;
+  color: string | null;
+  talla: string | null;
+  etiqueta: string | null;
+  precio: number;
+  /** `null`: Atlas ONE no le muestra costos a este rol. */
+  costo: number | null;
+  existencia: number;
+}
+export interface Producto {
+  id: string;
+  nombre: string;
+  descripcion: string | null;
+  unidad: string;
+  activo: boolean;
+  departamento_id: string | null;
+  departamento: string | null;
+  marca_id: string | null;
+  marca: string | null;
+  genero: string | null;
+  modelo: string | null;
+  material: string | null;
+  variantes: VarianteProducto[];
+}
+type VarianteEntrada = { color?: string; talla?: string; sku?: string; barcode?: string; precio?: number; costo?: number };
+/** El dibujo de la etiqueta de Atlas ONE, en puntos de impresora. */
+export interface EtiquetaVista {
+  width: number;
+  height: number;
+  descripcion: string;
+  warning: string;
+  elements: (
+    | { type: 'text'; x: number; y: number; height: number; text: string; width?: number | null; align: string }
+    | { type: 'barcode'; x: number; y: number; height: number; bits: string; module_width: number; kind: string; data: string; interpretation: string }
+  )[];
+}
+
 export interface Inicio {
   hoy: { movimientos: number; entraron: number; salieron: number; reacomodadas: number };
   bodega: { ubicaciones: number; ocupadas: number; productos: number; piezas: number };
@@ -372,6 +412,19 @@ export const api = {
   reabrirConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/reabrir`),
   cancelarConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/cancelar`),
   aplicarConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/aplicar`),
+  productos: (f: { branch_id: number; q?: string; limit?: number; offset?: number }) => pedir<{ total: number; items: Producto[] }>('GET', `/productos${qs(f)}`),
+  producto: (id: string) => pedir<Producto>('GET', `/productos/${encodeURIComponent(id)}`),
+  catalogosProducto: () => pedir<{ departamentos: { id: string; nombre: string }[]; marcas: { id: string; nombre: string }[] }>('GET', '/productos/catalogos'),
+  skuSugerido: (f: { nombre?: string; marca?: string; modelo?: string; color?: string; talla?: string }) => pedir<{ sku: string; available: boolean }>('GET', `/productos/sku-sugerido${qs(f)}`),
+  crearProducto: (p: { branch_id: number; nombre: string; sku: string; precio: number; costo: number; variantes: VarianteEntrada[]; [k: string]: unknown }) => pedir<Producto>('POST', '/productos', p),
+  cambiarProducto: (id: string, p: Record<string, unknown>) => pedir<Producto>('PUT', `/productos/${encodeURIComponent(id)}`, p),
+  archivarProducto: (id: string) => pedir<{ ok: boolean }>('DELETE', `/productos/${encodeURIComponent(id)}`),
+  agregarVariantes: (id: string, variantes: VarianteEntrada[]) => pedir<Producto>('POST', `/productos/${encodeURIComponent(id)}/variantes`, { variantes }),
+  cambiarVariante: (id: string, v: VarianteEntrada) => pedir<Producto>('PUT', `/productos/variantes/${encodeURIComponent(id)}`, v),
+  retirarVariante: (id: string) => pedir<{ ok: boolean }>('DELETE', `/productos/variantes/${encodeURIComponent(id)}`),
+  etiquetasAtlas: (items: { variant_id: string; copias: number }[], papel: unknown) =>
+    pedir<{ content_base64: string; etiquetas: number; omitidas: { variant_id: string; sku: string; motivo: string }[] }>('POST', '/etiquetas/atlas', { items, papel }),
+  etiquetaVista: (variant_id: string, papel: unknown) => pedir<EtiquetaVista>('POST', '/etiquetas/atlas/vista', { variant_id, papel }),
   inicio: (branch_id: number) => pedir<Inicio>('GET', `/inicio${qs({ branch_id, tz: new Date().getTimezoneOffset() })}`),
   ajusteAtlas: (id: number) => pedir<AjusteAtlas>('GET', `/conteos/${id}/ajuste-atlas`),
   ajustarAtlas: (id: number, variantes: string[]) => pedir<AjusteAtlasHecho>('POST', `/conteos/${id}/ajuste-atlas`, { variantes }),

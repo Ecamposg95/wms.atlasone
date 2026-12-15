@@ -71,7 +71,12 @@ export const agente = {
     const bytes = new TextEncoder().encode(zpl);
     let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    const r = await pedir('/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ printer_name: cola, content_base64: btoa(bin) }) }, 20000);
+    return this.imprimirBase64(cola, btoa(bin));
+  },
+
+  /** ZPL ya en base64 (así lo entrega el módulo de etiquetas de Atlas ONE). */
+  async imprimirBase64(cola: string, content_base64: string): Promise<void> {
+    const r = await pedir('/print', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ printer_name: cola, content_base64 }) }, 20000);
     if (!r.ok) {
       const d = (await r.json().catch(() => ({}))) as { detail?: string; message?: string; error?: string };
       throw new Error(d.detail ?? d.message ?? d.error ?? `El agente respondió ${r.status} al imprimir.`);

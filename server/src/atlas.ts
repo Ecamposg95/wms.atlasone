@@ -11,6 +11,9 @@
  * `/api/users/me` y `/api/bodegas`. Cualquier otra le responde 403.
  * Las excepciones solo se llaman con sesión de administración o dueño:
  * `usuarios()` (ver personal.ts) y `ajustar()` / `kardex()` (ver ajustes-atlas.ts).
+ * El catálogo (`/products`, `/departments`, `/brands`) y las etiquetas
+ * (`/labels`) se llaman con la sesión de quien opera y Atlas ONE decide: al
+ * bodeguero le responde 403 (ver productos.ts).
  */
 
 export class AtlasError extends Error {
@@ -128,6 +131,40 @@ export interface AtlasKardex {
   user_name: string;
 }
 
+/** Lo que el WMS usa de `ProductRead`. */
+export interface AtlasProducto {
+  id: string;
+  name: string;
+  description?: string | null;
+  unit?: string | null;
+  is_active: boolean;
+  department?: { id: string; name: string } | null;
+  department_name?: string | null;
+  brand_id?: string | null;
+  brand_name?: string | null;
+  gender?: string | null;
+  model?: string | null;
+  material?: string | null;
+  variants?: {
+    id: string; sku: string; barcode?: string | null; variant_name?: string | null; color?: string | null; size?: string | null;
+    price: string | number; cost?: string | number | null; stock_total?: string | number;
+  }[];
+}
+
+/** Respuesta de `POST /labels/preview`: el dibujo de la etiqueta en puntos de impresora. */
+export interface AtlasEtiquetaVista {
+  width: number;
+  height: number;
+  descripcion: string;
+  kind: string;
+  warning: string;
+  elements: (
+    | { type: 'text'; x: number; y: number; height: number; text: string; width?: number | null; align: string }
+    | { type: 'barcode'; x: number; y: number; height: number; bits: string; module_width: number; kind: string; data: string; interpretation: string }
+  )[];
+  zpl: string;
+}
+
 type Fetch = typeof fetch;
 
 export class AtlasClient {
@@ -157,6 +194,7 @@ export class AtlasClient {
       throw new AtlasError(503, `Atlas ONE no responde (${(e as Error).message}).`);
     }
     if (!res.ok) throw new AtlasError(res.status, await detalle(res));
+    if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   }
 
@@ -306,6 +344,67 @@ export class AtlasClient {
   /** Últimos 100 movimientos del producto en la sucursal. Solo administración o dueño eligen sucursal. */
   kardex(s: Sesion, variantId: string, branchId: number) {
     return this.pedir<AtlasKardex[]>(`/inventory/kardex/${encodeURIComponent(variantId)}?branch_id=${branchId}`, { sesion: s });
+  }
+
+  // ── Catálogo: Atlas ONE decide quién puede (403 al bodeguero) ──
+  productos(s: Sesion, f: { branch_id: number; search?: string; limit: number; skip: number; include_inactive?: boolean }) {
+    const p = new URLSearchParams({ branch_id: String(f.branch_id), limit: String(f.limit), skip: String(f.skip) });
+    if (f.search) p.set('search', f.search);
+    if (f.include_inactive) p.set('include_inactive', 'true');
+    return this.pedir<{ total: number; items: AtlasProducto[] }>(`/products/?${p}`, { sesion: s });
+  }
+
+  producto(s: Sesion, id: string) {
+    return this.pedir<AtlasProducto>(`/products/${encodeURIComponent(id)}`, { sesion: s });
+  }
+
+  departamentos(s: Sesion) {
+    return this.pedir<{ id: string; name: string }[]>('/departments/', { sesion: s });
+  }
+
+  marcas(s: Sesion) {
+    return this.pedir<{ id: string; name: string }[]>('/brands/', { sesion: s });
+  }
+
+  skuSugerido(s: Sesion, q: Record<string, string | undefined>) {
+    const p = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => Boolean(e[1])));
+    return this.pedir<{ sku: string; available: boolean }>(`/products/sku-suggest?${p}`, { sesion: s });
+  }
+
+  /** Alta. No es idempotente, pero el SKU es único: repetirla responde 409. */
+  crearProducto(s: Sesion, b: Record<string, unknown>) {
+    return this.json<AtlasProducto>('/products/', s, 'POST', b);
+  }
+
+  cambiarProducto(s: Sesion, id: string, b: Record<string, unknown>) {
+    return this.json<AtlasProducto>(`/products/${encodeURIComponent(id)}`, s, 'PUT', b);
+  }
+
+  /** Archiva (borrado suave) el producto y sus variantes. */
+  archivarProducto(s: Sesion, id: string) {
+    return this.json<{ status: string }>(`/products/${encodeURIComponent(id)}`, s, 'DELETE');
+  }
+
+  crearVariantes(s: Sesion, productoId: string, variants: Record<string, unknown>[]) {
+    return this.json<AtlasProducto>(`/products/${encodeURIComponent(productoId)}/variants`, s, 'POST', { variants });
+  }
+
+  cambiarVariante(s: Sesion, varianteId: string, b: Record<string, unknown>) {
+    return this.json<AtlasProducto>(`/products/variants/${encodeURIComponent(varianteId)}`, s, 'PUT', b);
+  }
+
+  /** Responde 204 sin cuerpo. */
+  async retirarVariante(s: Sesion, varianteId: string) {
+    await this.pedir<unknown>(`/products/variants/${encodeURIComponent(varianteId)}`, { sesion: s, method: 'DELETE' });
+  }
+
+  /** ZPL del lote con el diseño de etiqueta de Atlas ONE. No imprime. */
+  etiquetasTrabajo(s: Sesion, b: { items: { variant_id: string; copies: number }[]; papel: unknown }) {
+    return this.json<{ content_base64: string; labels: number; skipped: { variant_id: string; sku: string; reason: string }[] }>('/labels/jobs', s, 'POST', b);
+  }
+
+  etiquetaVista(s: Sesion, b: { variant_id: string; papel: unknown }) {
+    return this.json<AtlasEtiquetaVista>('/labels/preview', s, 'POST', b);
   }
 
   movimiento(s: Sesion, movimientoId: number) {

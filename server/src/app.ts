@@ -11,6 +11,7 @@ import * as existencias from './existencias.ts';
 import * as ajustesAtlas from './ajustes-atlas.ts';
 import * as conteos from './conteos.ts';
 import * as inicio from './inicio.ts';
+import * as productos from './productos.ts';
 import * as personal from './personal.ts';
 import * as movimientos from './movimientos.ts';
 import * as reacomodos from './reacomodos.ts';
@@ -218,6 +219,34 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
   );
 
   // ── Historial de movimientos por ubicación (solo lectura) ────────────────
+  // ── Catálogo de productos (vive en Atlas ONE; sus permisos mandan) ───────
+  app.get('/productos', async (c) =>
+    c.json(await productos.listar(atlas, c.get('ctx'), {
+      branch_id: entero(c.req.query('branch_id'), 'branch_id'), q: c.req.query('q') || undefined,
+      limit: c.req.query('limit') ? entero(c.req.query('limit'), 'limit') : undefined,
+      offset: Math.max(Math.floor(Number(c.req.query('offset'))) || 0, 0),
+      inactivos: c.req.query('inactivos') === '1',
+    })),
+  );
+  app.get('/productos/catalogos', async (c) => c.json(await productos.catalogos(atlas, c.get('ctx'))));
+  app.get('/productos/sku-sugerido', async (c) => {
+    const q = (k: string) => c.req.query(k) || undefined;
+    return c.json(await productos.skuSugerido(atlas, c.get('ctx'), { name: q('nombre'), brand: q('marca'), model: q('modelo'), color: q('color'), size: q('talla'), gender: q('genero') }));
+  });
+  app.post('/productos', async (c) => c.json(await productos.crear(atlas, c.get('ctx'), productos.ProductoIn.parse(await cuerpo(c))), 201));
+  app.put('/productos/variantes/:variante', async (c) =>
+    c.json(await productos.cambiarVariante(atlas, c.get('ctx'), c.req.param('variante'), productos.VarianteCambio.parse(await cuerpo(c)))),
+  );
+  app.delete('/productos/variantes/:variante', async (c) => c.json(await productos.retirarVariante(atlas, c.get('ctx'), c.req.param('variante'))));
+  app.get('/productos/:id', async (c) => c.json(await productos.obtener(atlas, c.get('ctx'), c.req.param('id'))));
+  app.put('/productos/:id', async (c) => c.json(await productos.cambiar(atlas, c.get('ctx'), c.req.param('id'), productos.ProductoCambio.parse(await cuerpo(c)))));
+  app.delete('/productos/:id', async (c) => c.json(await productos.archivar(atlas, c.get('ctx'), c.req.param('id'))));
+  app.post('/productos/:id/variantes', async (c) =>
+    c.json(await productos.agregarVariantes(atlas, c.get('ctx'), c.req.param('id'), productos.VariantesIn.parse(await cuerpo(c))), 201),
+  );
+  app.post('/etiquetas/atlas', async (c) => c.json(await productos.etiquetas(atlas, c.get('ctx'), productos.EtiquetasIn.parse(await cuerpo(c)))));
+  app.post('/etiquetas/atlas/vista', async (c) => c.json(await productos.vistaEtiqueta(atlas, c.get('ctx'), productos.VistaIn.parse(await cuerpo(c)))));
+
   app.get('/inicio', async (c) =>
     c.json(await inicio.resumen(db, atlas, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'), c.req.query('tz') ? Number(c.req.query('tz')) : undefined)),
   );
