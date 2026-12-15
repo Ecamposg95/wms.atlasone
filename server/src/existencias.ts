@@ -1,3 +1,4 @@
+import type { AtlasClient } from './atlas.ts';
 import { exigirSucursal, type Contexto } from './auth.ts';
 import { deCentesimas, type Db } from './db.ts';
 
@@ -50,4 +51,67 @@ export function listar(
       updated_at: r.updated_at as string,
     }));
   return { total, items };
+}
+
+export interface ProductoInventario {
+  variant_id: string;
+  nombre: string;
+  sku: string | null;
+  barcode: string | null;
+  talla: string | null;
+  color: string | null;
+  /** Lo que Atlas ONE tiene en la sucursal. */
+  existencia: number;
+  /** Piezas de salidas por autorizar. */
+  apartado: number;
+  disponible: number;
+  /** En qué ubicaciones del WMS está. */
+  ubicaciones: { ubicacion: string; cantidad: number }[];
+}
+
+/**
+ * Inventario de productos de la sucursal: la existencia la da Atlas ONE (es su
+ * dato) y el WMS le agrega en qué ubicaciones está cada producto.
+ */
+export async function inventario(
+  db: Db,
+  atlas: AtlasClient,
+  ctx: Contexto,
+  f: { branch_id: number; q?: string; todas?: boolean; limit?: number; offset?: number },
+): Promise<{ total: number; items: ProductoInventario[] }> {
+  exigirSucursal(ctx, f.branch_id);
+  const r = await atlas.existencias(ctx.sesion, f.branch_id, {
+    q: (f.q ?? '').trim(),
+    todas: !!f.todas,
+    limit: Math.min(Math.max(f.limit ?? 50, 1), 200),
+    offset: Math.max(f.offset ?? 0, 0),
+  });
+  const ids = r.items.map((i) => i.variant_id);
+  const donde = new Map<string, { ubicacion: string; cantidad: number }[]>();
+  if (ids.length)
+    for (const u of db
+      .prepare(
+        `SELECT e.variant_id, u.codigo, e.cantidad_c FROM existencias_ubicacion e JOIN ubicaciones u ON u.id = e.ubicacion_id
+         WHERE e.org_id = ? AND e.branch_id = ? AND e.cantidad_c > 0 AND e.variant_id IN (${ids.map(() => '?').join(',')})
+         ORDER BY u.codigo`,
+      )
+      .all(ctx.sesion.orgId, f.branch_id, ...ids)) {
+      const k = u.variant_id as string;
+      donde.set(k, [...(donde.get(k) ?? []), { ubicacion: u.codigo as string, cantidad: deCentesimas(u.cantidad_c as number) }]);
+    }
+  return {
+    total: r.total,
+    items: r.items.map((i) => ({
+      variant_id: i.variant_id,
+      nombre: i.nombre,
+      sku: i.sku,
+      barcode: i.barcode,
+      talla: i.talla,
+      color: i.color,
+      existencia: Number(i.existencia),
+      apartado: Number(i.apartado ?? 0),
+      disponible: Number(i.disponible ?? i.existencia),
+      ubicaciones: donde.get(i.variant_id) ?? [],
+    })),
+  };
 }

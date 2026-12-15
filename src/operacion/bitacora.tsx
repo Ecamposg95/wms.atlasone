@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { api, type DocumentoBitacora, type LineaBitacora, type Sucursal, type Ubicacion, type Variante } from '../api/wms';
+import { api, type DiaBitacora, type DocumentoBitacora, type LineaBitacora, type Persona, type Sucursal, type Ubicacion, type Variante } from '../api/wms';
 import { Card, Pill } from '../components/ui';
 import { useSesion } from './sesion';
 
@@ -12,6 +12,11 @@ const num = (n: number) => n.toLocaleString('es-MX', { maximumFractionDigits: 2 
 const fechaLarga = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const OFICINA = ['GERENTE', 'ADMINISTRADOR', 'DUEÑO'];
+const ROL: Record<string, string> = {
+  DUEÑO: 'Dueño', ADMINISTRADOR: 'Administración', GERENTE: 'Gerencia', BODEGUERO: 'Bodega', CAJERO: 'Caja', VENDEDOR: 'Ventas',
+  SOPORTE_OPERATIVO: 'Soporte',
+};
+const OTRA = 'otra';
 const TIPOS_SALIDA = [
   ['USO_INTERNO', 'Uso interno'],
   ['MERMA', 'Merma'],
@@ -39,7 +44,7 @@ export function Bitacora({ sucursal }: { sucursal: Sucursal }) {
 
   return (
     <>
-      <Captura sucursal={sucursal} ubicaciones={ubicaciones} personas={dia?.personas ?? []} hoy={dia?.hoy} onRegistrada={cargar} />
+      <Captura sucursal={sucursal} ubicaciones={ubicaciones} dia={dia} onRegistrada={cargar} />
 
       {dia && dia.por_autorizar.length > 0 && (
         <Card title={`Salidas por autorizar · ${dia.por_autorizar.length}`}>
@@ -111,9 +116,22 @@ export function Bitacora({ sucursal }: { sucursal: Sucursal }) {
 /* ───────────────────────────── Captura ───────────────────────────── */
 
 function Captura({
-  sucursal, ubicaciones, personas, hoy, onRegistrada,
-}: { sucursal: Sucursal; ubicaciones: Ubicacion[]; personas: string[]; hoy?: string; onRegistrada: () => void }) {
+  sucursal, ubicaciones, dia, onRegistrada,
+}: { sucursal: Sucursal; ubicaciones: Ubicacion[]; dia: DiaBitacora | null; onRegistrada: () => void }) {
+  const hoy = dia?.hoy;
+  const personas = dia?.personas ?? [];
+  const personal = dia?.personal ?? [];
+  /** Id del empleado elegido, OTRA para escribir el nombre, o '' sin elegir. */
+  const [elegida, setElegida] = useState('');
   const [persona, setPersona] = useState('');
+  // Sin directorio todavía, el nombre se escribe.
+  const aMano = personal.length === 0 || elegida === OTRA;
+  // Primero la gente de esta sucursal, luego el resto de la organización.
+  const [aqui, otras] = useMemo(() => {
+    const a: Persona[] = [], o: Persona[] = [];
+    for (const p of personal) (p.branch_id === sucursal.id ? a : o).push(p);
+    return [a, o];
+  }, [personal, sucursal.id]);
   const [lineas, setLineas] = useState<Record<Lado, LineaBitacora[]>>({ entradas: [], salidas: [] });
   const [tipoSalida, setTipoSalida] = useState<string>('USO_INTERNO');
   const [motivo, setMotivo] = useState('');
@@ -128,13 +146,14 @@ function Captura({
   const quitar = (l: Lado, i: number) => setLineas((p) => ({ ...p, [l]: p[l].filter((_, j) => j !== i) }));
 
   const registrar = async () => {
-    if (!persona.trim()) return setError('Escribe el nombre de la persona.');
+    if (aMano ? !persona.trim() : !elegida) return setError(aMano ? 'Escribe el nombre de la persona.' : 'Elige a la persona.');
     setEnviando(true);
     setError('');
     try {
       const docs = await api.registrarTarjeta(clave, {
         branch_id: sucursal.id,
-        persona: persona.trim(),
+        persona: aMano ? persona.trim() : '',
+        persona_id: aMano ? undefined : Number(elegida),
         entradas: lineas.entradas,
         salidas: lineas.salidas,
         tipo_salida: tipoSalida,
@@ -144,6 +163,7 @@ function Captura({
       // Quedó guardada (aplicada, por autorizar o por reintentar): la tarjeta se limpia.
       setLineas({ entradas: [], salidas: [] });
       setPersona('');
+      setElegida('');
       setMotivo('');
       setClave(crypto.randomUUID());
       onRegistrada();
@@ -157,11 +177,36 @@ function Captura({
   return (
     <Card title="Tarjeta de persona" right={<span className="muted">Una por persona y por día</span>}>
       <div className="form-grid">
-        <label className="field">
-          <span>Nombre</span>
-          <input value={persona} onChange={(e) => setPersona(e.target.value)} maxLength={120} list="bitacora-personas" autoComplete="off" placeholder="Quién entrega o se lleva" />
-          <datalist id="bitacora-personas">{personas.map((p) => <option key={p} value={p} />)}</datalist>
-        </label>
+        <div className="field">
+          <label htmlFor="bitacora-persona"><span>Persona</span></label>
+          {personal.length > 0 && (
+            <select id="bitacora-persona" value={elegida} onChange={(e) => setElegida(e.target.value)}>
+              <option value="">Elige a la persona…</option>
+              {aqui.length > 0 && (
+                <optgroup label={sucursal.nombre}>
+                  {aqui.map((p) => <option key={p.id} value={p.id}>{p.nombre} · {ROL[p.rol] ?? p.rol}</option>)}
+                </optgroup>
+              )}
+              {otras.length > 0 && (
+                <optgroup label={aqui.length ? 'Resto de la organización' : 'Personal'}>
+                  {otras.map((p) => <option key={p.id} value={p.id}>{p.nombre} · {ROL[p.rol] ?? p.rol}</option>)}
+                </optgroup>
+              )}
+              <option value={OTRA}>Otra persona (escribir nombre)…</option>
+            </select>
+          )}
+          {aMano && (
+            <>
+              <input
+                id={personal.length ? undefined : 'bitacora-persona'}
+                value={persona} onChange={(e) => setPersona(e.target.value)} maxLength={120} list="bitacora-personas" autoComplete="off"
+                placeholder="Nombre de quien entrega o se lleva" aria-label="Nombre de la persona" autoFocus={elegida === OTRA}
+              />
+              <datalist id="bitacora-personas">{personas.map((p) => <option key={p} value={p} />)}</datalist>
+            </>
+          )}
+          {dia && <NotaPersonal dia={dia} onActualizado={onRegistrada} />}
+        </div>
         <div className="field">
           <span>Fecha</span>
           <output className="dato">{hoy ? fechaLarga(hoy) : '—'}</output>
@@ -233,6 +278,35 @@ function Captura({
       {resultado?.map((d) => <Resultado key={d.id} d={d} />)}
     </Card>
   );
+}
+
+/** De dónde sale la lista de personas y cómo ponerla al día. */
+function NotaPersonal({ dia, onActualizado }: { dia: DiaBitacora; onActualizado: () => void }) {
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState('');
+  const actualizar = async () => {
+    setOcupado(true);
+    setError('');
+    try {
+      await api.actualizarPersonal();
+      onActualizado();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  };
+  if (dia.puede_actualizar_personal)
+    return (
+      <small className="muted">
+        {dia.personal.length} personas de Atlas ONE.{' '}
+        <button type="button" className="enlace" disabled={ocupado} onClick={actualizar}>{ocupado ? 'Actualizando…' : 'Actualizar lista'}</button>
+        {error && <span className="err"> {error}</span>}
+      </small>
+    );
+  if (dia.personal.length === 0)
+    return <small className="muted">Para elegir de una lista, un administrador o el dueño debe abrir la Bitácora una vez: el WMS copia de ahí al personal.</small>;
+  return null;
 }
 
 function Resultado({ d }: { d: DocumentoBitacora }) {

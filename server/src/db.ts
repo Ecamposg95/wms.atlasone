@@ -157,6 +157,21 @@ const MIGRACIONES: string[] = [
   );
   CREATE INDEX ix_bitacora_lineas ON bitacora_lineas (documento_id);
   `,
+  // 4: directorio de personal (copia mínima de los usuarios de Atlas ONE) para
+  // elegir a la persona de una tarjeta. Sin usuario de acceso ni PIN.
+  `
+  CREATE TABLE personal (
+    org_id      INTEGER NOT NULL,
+    user_id     INTEGER NOT NULL,
+    nombre      TEXT    NOT NULL,
+    rol         TEXT    NOT NULL,
+    branch_id   INTEGER,
+    activo      INTEGER NOT NULL DEFAULT 1,
+    updated_at  TEXT    NOT NULL,
+    PRIMARY KEY (org_id, user_id)
+  );
+  ALTER TABLE bitacora_documentos ADD COLUMN persona_user_id INTEGER;
+  `,
 ];
 
 export type Db = DatabaseSync;

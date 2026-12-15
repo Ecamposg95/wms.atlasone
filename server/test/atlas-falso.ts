@@ -12,6 +12,7 @@ export function atlasFalso() {
     dueno: { id: 9, username: 'dueno', role: 'DUEÑO', org: 1, branch_id: null, pin: '9999' },
     gerente: { id: 10, username: 'gerente', role: 'GERENTE', org: 1, branch_id: 10, pin: '2222' },
   };
+  const NOMBRES: Record<string, string> = { bodega: 'Beto Bodega', cajera: 'Carla Caja', gerente: 'Gloria Gerente' };
   const sucursales = [
     { id: 10, nombre: 'Centro', tipo: 'STORE', vende: true },
     { id: 11, nombre: 'Bodega Norte', tipo: 'WAREHOUSE', vende: false },
@@ -25,6 +26,8 @@ export function atlasFalso() {
   const estado = {
     movimientos: [] as { id: number; folio: string; tipo: string; estado: string; branch_id: number; lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[]; notas?: string; motivo?: string; proveedor?: string; creado_por: number }[],
     existencia: new Map<string, number>(), // `${branch}:${variant}` → piezas
+    /** Usuarios dados de baja: dejan de venir en `GET /users/`. */
+    bajas: [] as string[],
     /** Fallas programadas: la próxima llamada a `aplicar` responde 500; con `aplicarYFallar` también suma. */
     fallarAplicar: 0,
     aplicarYFallar: 0,
@@ -65,12 +68,30 @@ export function atlasFalso() {
     return c.json({ id: u.id, username: u.username, full_name: null, role: u.role, branch_id: u.branch_id, organization_id: u.org });
   });
 
+  // Solo administración y dueño leen el personal (require_admin_or_owner).
+  app.get('/users/', (c) => {
+    const u = quien(c.req.header('Authorization'))!;
+    if (!['ADMINISTRADOR', 'DUEÑO'].includes(u.role)) return c.json({ detail: 'Operation not permitted' }, 403);
+    return c.json(
+      Object.values(usuarios)
+        .filter((x) => x.org === u.org && !estado.bajas.includes(x.username))
+        .map((x) => ({ id: x.id, username: x.username, full_name: NOMBRES[x.username] ?? null, role: x.role, branch_id: x.branch_id, is_active: true })),
+    );
+  });
+
   app.get('/products/variants/search', (c) => {
     const q = (c.req.query('q') ?? '').toLowerCase();
     return c.json(variantes.filter((v) => v.sku.toLowerCase().includes(q) || v.product_name.toLowerCase().includes(q)).map((v) => ({ ...v, packaging_units: [] })));
   });
 
   const SALIDAS = ['USO_INTERNO', 'MERMA', 'DEVOLUCION_PROVEEDOR'];
+  /** Piezas de salidas por autorizar (`menos`: sin contar ese documento). */
+  const apartado = (branch: number, variant: string, menos: number) =>
+    estado.movimientos
+      .filter((x) => x.estado === 'PENDIENTE' && x.branch_id === branch && x.id !== menos)
+      .flatMap((x) => x.lineas)
+      .filter((l) => l.variant_id === variant)
+      .reduce((s, l) => s + Number(l.cantidad), 0);
   const bodegas = new Hono();
   bodegas.use('/*', async (c, next) => {
     const u = quien(c.req.header('Authorization'))!;
@@ -91,9 +112,10 @@ export function atlasFalso() {
       .filter((x) => todas || x.hay !== undefined)
       .map(({ v, hay }) => ({
         variant_id: v.id, nombre: v.product_name, sku: v.sku, barcode: v.barcode, talla: null, color: null,
-        existencia: String(hay ?? 0), apartado: '0', disponible: String(hay ?? 0),
+        existencia: String(hay ?? 0), apartado: String(apartado(branch, v.id, 0)), disponible: String((hay ?? 0) - apartado(branch, v.id, 0)),
       }));
-    return c.json({ total: items.length, items });
+    const offset = Number(c.req.query('offset') ?? 0);
+    return c.json({ total: items.length, items: items.slice(offset, offset + Number(c.req.query('limit') ?? 50)) });
   });
   bodegas.post('/movimientos', async (c) => {
     const b = await c.req.json<{ tipo: string; branch_id: number; notas?: string; motivo?: string; proveedor?: string; lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[] }>();
@@ -133,12 +155,6 @@ export function atlasFalso() {
   });
   // Salidas: solicitar aparta, aprobar descuenta (solo oficina; el gerente no la propia).
   const hay = (branch: number, variant: string) => estado.existencia.get(`${branch}:${variant}`) ?? 0;
-  const apartado = (branch: number, variant: string, menos: number) =>
-    estado.movimientos
-      .filter((x) => x.estado === 'PENDIENTE' && x.branch_id === branch && x.id !== menos)
-      .flatMap((x) => x.lineas)
-      .filter((l) => l.variant_id === variant)
-      .reduce((s, l) => s + Number(l.cantidad), 0);
   const mov = (id: string) => estado.movimientos.find((x) => x.id === Number(id));
   const leer = (m: { id: number; folio: string; estado: string }) => ({ id: m.id, folio: m.folio, estado: m.estado });
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { api, type Existencia, type LineaRecepcion, type Recepcion as Rec, type Sucursal, type Ubicacion, type Variante } from '../api/wms';
+import { api, type Existencia, type ProductoInventario, type LineaRecepcion, type Recepcion as Rec, type Sucursal, type Ubicacion, type Variante } from '../api/wms';
 import { Card, Pill } from '../components/ui';
 
 const nuevaClave = () => crypto.randomUUID();
@@ -530,6 +530,85 @@ export function Existencias({ sucursal }: { sucursal: Sucursal }) {
           </div>
           <div className="pager">
             <span className="muted">{pagina * POR_PAGINA + 1}–{Math.min((pagina + 1) * POR_PAGINA, total)} de {total}</span>
+            <button className="btn" disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</button>
+            <button className="btn" disabled={(pagina + 1) * POR_PAGINA >= total} onClick={() => setPagina(pagina + 1)}>Siguiente</button>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+/* ───────────────────────────── Inventario ───────────────────────────── */
+
+/** Todos los productos de la sucursal con su existencia en Atlas ONE y dónde están según el WMS. */
+export function Inventario({ sucursal }: { sucursal: Sucursal }) {
+  const [q, setQ] = useState('');
+  const [buscar, setBuscar] = useState('');
+  const [todas, setTodas] = useState(false);
+  const [pagina, setPagina] = useState(0);
+  useEffect(() => {
+    const t = setTimeout(() => { setBuscar(q); setPagina(0); }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const res = useCarga(
+    () => api.inventario({ branch_id: sucursal.id, q: buscar, todas: todas ? 1 : undefined, limit: POR_PAGINA, offset: pagina * POR_PAGINA }),
+    [sucursal.id, buscar, todas, pagina],
+  );
+  const total = res.data?.total ?? 0;
+
+  return (
+    <Card
+      title={res.data ? `${num(total)} ${total === 1 ? 'producto' : 'productos'}` : 'Productos'}
+      right={
+        <>
+          <label className="check">
+            <input type="checkbox" checked={todas} onChange={(e) => { setTodas(e.target.checked); setPagina(0); }} />
+            Incluir sin existencia
+          </label>
+          <label className="field">
+            <span className="sr">Buscar</span>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Producto, SKU o código de barras" />
+          </label>
+        </>
+      }
+    >
+      <p className="muted note">
+        La existencia es la de Atlas ONE en {sucursal.nombre}. «Apartado» son piezas de salidas por autorizar. La ubicación es donde el WMS las tiene acomodadas.
+      </p>
+      <Aviso texto={res.error} />
+      {res.data && total === 0 && <p className="empty">{buscar ? 'Ningún producto coincide con la búsqueda.' : 'Esta sucursal no tiene productos con existencia.'}</p>}
+      {res.data && total > 0 && (
+        <>
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Producto</th><th>Talla</th><th>Color</th><th>SKU</th><th>Código de barras</th>
+                  <th className="r">Existencia</th><th className="r">Apartado</th><th className="r">Disponible</th><th>Ubicación</th>
+                </tr>
+              </thead>
+              <tbody>
+                {res.data.items.map((p: ProductoInventario) => (
+                  <tr key={p.variant_id}>
+                    <td>{p.nombre}</td>
+                    <td>{p.talla ?? '—'}</td>
+                    <td>{p.color ?? '—'}</td>
+                    <td className="mono">{p.sku ?? '—'}</td>
+                    <td className="mono muted">{p.barcode ?? '—'}</td>
+                    <td className="r mono strong">{num(p.existencia)}</td>
+                    <td className="r mono muted">{p.apartado ? num(p.apartado) : '—'}</td>
+                    <td className="r mono">{num(p.disponible)}</td>
+                    <td className="mono">
+                      {p.ubicaciones.length ? p.ubicaciones.map((u) => `${u.ubicacion} (${num(u.cantidad)})`).join(', ') : <span className="muted">Sin ubicar</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="pager">
+            <span className="muted">{num(pagina * POR_PAGINA + 1)}–{num(Math.min((pagina + 1) * POR_PAGINA, total))} de {num(total)}</span>
             <button className="btn" disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</button>
             <button className="btn" disabled={(pagina + 1) * POR_PAGINA >= total} onClick={() => setPagina(pagina + 1)}>Siguiente</button>
           </div>

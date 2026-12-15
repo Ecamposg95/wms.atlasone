@@ -9,6 +9,8 @@
  * Solo se usan rutas que el rol BODEGUERO tiene abiertas
  * (atlas-one/app/core/security/rol_confinado.py): `/api/auth`,
  * `/api/users/me` y `/api/bodegas`. Cualquier otra le responde 403.
+ * La única excepción es `usuarios()`, que solo se llama con sesión de
+ * administración o dueño (ver personal.ts).
  */
 
 export class AtlasError extends Error {
@@ -41,6 +43,16 @@ export interface AtlasUsuario {
   branch_id?: number | null;
 }
 
+/** Renglón de `GET /users/` (solo administración y dueño). */
+export interface AtlasPersona {
+  id: number;
+  username: string;
+  full_name?: string | null;
+  role: string;
+  branch_id?: number | null;
+  is_active?: boolean;
+}
+
 export interface AtlasSucursal {
   id: number;
   nombre: string;
@@ -57,6 +69,8 @@ export interface AtlasExistencia {
   talla: string | null;
   color: string | null;
   existencia: string;
+  apartado?: string;
+  disponible?: string;
 }
 
 export interface AtlasMovimiento {
@@ -136,6 +150,17 @@ export class AtlasClient {
     return this.pedir<AtlasUsuario>('/users/me', { sesion: s });
   }
 
+  /** Todo el personal de la organización. Atlas ONE solo se lo da a administración y dueño (403 al resto). */
+  async usuarios(s: Sesion): Promise<AtlasPersona[]> {
+    const todo: AtlasPersona[] = [];
+    for (let skip = 0; skip < 5000; skip += 100) {
+      const pagina = await this.pedir<AtlasPersona[]>(`/users/?skip=${skip}&limit=100`, { sesion: s });
+      todo.push(...pagina);
+      if (pagina.length < 100) break;
+    }
+    return todo;
+  }
+
   /** Sucursales donde el usuario puede operar bodega. Exige rol de bodega y módulo `logistics`. */
   sucursales(s: Sesion) {
     return this.pedir<AtlasSucursal[]>('/bodegas/ubicaciones', { sesion: s });
@@ -164,6 +189,14 @@ export class AtlasClient {
       todo.push(...r.items);
       if (r.items.length === 0 || todo.length >= r.total) return todo;
     }
+  }
+
+  /** Una página de existencias de la sucursal; `todas` incluye el catálogo sin existencia ahí. */
+  existencias(s: Sesion, branchId: number, f: { q?: string; todas?: boolean; limit: number; offset: number }) {
+    const p = new URLSearchParams({ branch_id: String(branchId), limit: String(f.limit), offset: String(f.offset) });
+    if (f.q) p.set('q', f.q);
+    if (f.todas) p.set('todas', 'true');
+    return this.pedir<{ total: number; items: AtlasExistencia[] }>(`/bodegas/existencias?${p}`, { sesion: s });
   }
 
   crearEntrada(s: Sesion, e: EntradaProveedor) {
