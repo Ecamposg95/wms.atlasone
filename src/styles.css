@@ -431,3 +431,12 @@ tr.tachado td { text-decoration: line-through; color: var(--dax-faint); }
 input.toma { font-family: var(--dax-mono); }
 .toma[aria-invalid='true'] { border-color: var(--dax-ember-text); }
 @media (max-width: 700px) { .toma { flex: 1 1 100%; } }
+
+/* Historial */
+.filtros { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); margin-bottom: 12px; }
+.filtros .field:first-child { grid-column: span 2; }
+@media (max-width: 700px) { .filtros .field:first-child { grid-column: 1 / -1; } }
+td .enlace { text-decoration: none; }
+td .enlace:hover { text-decoration: underline; }
+.ancha table { min-width: 880px; }
+.ancha td:first-child { white-space: nowrap; }
