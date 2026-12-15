@@ -73,6 +73,11 @@ En un build de producción **la demo no aparece**: solo Recepción, Ubicaciones,
 
 ## Operación (datos reales)
 
+- **Bitácora**: la tarjeta de papel F-WMS-01 (una por persona y por día, entradas y salidas) capturada en pantalla. Cada lado mueve la existencia real en Atlas ONE.
+  - **Entradas**: se aplican al registrar. En Atlas ONE quedan como entrada de proveedor, con la persona como proveedor.
+  - **Salidas** (uso interno, merma o devolución a proveedor): Atlas ONE exige que las autorice gerencia, administración o el dueño, y un gerente no autoriza la que él capturó. Si quien captura no puede, quedan **por autorizar** con las piezas apartadas y no descuentan hasta que un responsable las autorice, en el WMS o en Atlas ONE. Administración y dueño capturan y autorizan en un paso.
+  - La ubicación es opcional en cada renglón. Si se indica, el WMS la suma o descuenta cuando Atlas ONE ya movió la existencia; si no, la diferencia aparece en Conciliación.
+  - Un documento en error se puede reintentar (nunca duplica el movimiento en Atlas ONE) o descartar.
 - **Recepción**: proveedor, factura o remisión; cada renglón es un producto del catálogo de Atlas ONE, una cantidad y una ubicación. Al registrar suma en Atlas ONE y acomoda en el WMS. Historial con reintento.
 - **Ubicaciones**: alta de un bloque de racks completo (zona, racks, niveles, posiciones) o de una ubicación suelta (andén, piso). No se puede desactivar una ubicación con piezas.
 - **Existencias**: qué hay en cada ubicación, con búsqueda por ubicación, SKU o producto.

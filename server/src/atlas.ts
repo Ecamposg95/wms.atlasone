@@ -72,6 +72,17 @@ export interface EntradaProveedor {
   lineas: { variant_id: string; cantidad: string; costo_unitario?: string | null }[];
 }
 
+export type TipoSalida = 'USO_INTERNO' | 'MERMA' | 'DEVOLUCION_PROVEEDOR';
+
+/** Salida de bodega: no descuenta hasta que oficina la autoriza. */
+export interface Salida {
+  tipo: TipoSalida;
+  branch_id: number;
+  motivo: string;
+  notas?: string | null;
+  lineas: { variant_id: string; cantidad: string }[];
+}
+
 type Fetch = typeof fetch;
 
 export class AtlasClient {
@@ -161,6 +172,29 @@ export class AtlasClient {
 
   aplicar(s: Sesion, movimientoId: number) {
     return this.json<AtlasMovimiento>(`/bodegas/movimientos/${movimientoId}/aplicar`, s, 'POST');
+  }
+
+  crearSalida(s: Sesion, e: Salida) {
+    return this.json<AtlasMovimiento>('/bodegas/movimientos', s, 'POST', e);
+  }
+
+  /** Pide autorización: aparta las piezas, no descuenta. */
+  solicitar(s: Sesion, movimientoId: number) {
+    return this.json<AtlasMovimiento>(`/bodegas/movimientos/${movimientoId}/solicitar`, s, 'POST');
+  }
+
+  /** Autoriza la salida: aquí descuenta. Solo gerente, administrador o dueño (403 a los demás). */
+  aprobar(s: Sesion, movimientoId: number) {
+    return this.json<AtlasMovimiento>(`/bodegas/movimientos/${movimientoId}/aprobar`, s, 'POST', {});
+  }
+
+  rechazar(s: Sesion, movimientoId: number, nota: string) {
+    return this.json<AtlasMovimiento>(`/bodegas/movimientos/${movimientoId}/rechazar`, s, 'POST', { nota });
+  }
+
+  /** Cancela un borrador. */
+  cancelar(s: Sesion, movimientoId: number) {
+    return this.json<AtlasMovimiento>(`/bodegas/movimientos/${movimientoId}`, s, 'DELETE');
   }
 
   movimiento(s: Sesion, movimientoId: number) {

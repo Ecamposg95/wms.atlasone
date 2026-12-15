@@ -106,6 +106,40 @@ export interface AjusteConciliacion {
   created_at: string;
 }
 
+export interface LineaBitacora {
+  id?: number;
+  variant_id: string;
+  sku: string | null;
+  nombre: string;
+  cantidad: number;
+  ubicacion_id?: number | null;
+  ubicacion?: string | null;
+}
+export interface DocumentoBitacora {
+  id: number;
+  folio: string;
+  lado: 'ENTRADA' | 'SALIDA';
+  persona: string;
+  fecha: string;
+  tipo_salida: string | null;
+  motivo: string | null;
+  estado: 'PENDIENTE' | 'SINCRONIZANDO' | 'APLICADA' | 'POR_AUTORIZAR' | 'RECHAZADA' | 'CANCELADA' | 'ERROR';
+  atlas_folio: string | null;
+  error: string | null;
+  usuario: string | null;
+  autorizo: string | null;
+  created_at: string;
+  piezas: number;
+  lineas: (LineaBitacora & { id: number })[];
+}
+export interface DiaBitacora {
+  fecha: string;
+  hoy: string;
+  tarjetas: { persona: string; documentos: DocumentoBitacora[]; total_entradas: number; total_salidas: number }[];
+  por_autorizar: DocumentoBitacora[];
+  personas: string[];
+}
+
 export class ApiError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -172,6 +206,15 @@ export const api = {
     r: { branch_id: number; proveedor?: string; referencia?: string; notas?: string; lineas: LineaRecepcion[] },
   ) => pedir<Recepcion>('POST', '/recepciones', r, { 'Idempotency-Key': clave }),
   reintentar: (id: number) => pedir<Recepcion>('POST', `/recepciones/${id}/reintentar`),
+  bitacora: (branch_id: number, fecha?: string) => pedir<DiaBitacora>('GET', `/bitacora${qs({ branch_id, fecha })}`),
+  registrarTarjeta: (
+    clave: string,
+    t: { branch_id: number; persona: string; entradas: LineaBitacora[]; salidas: LineaBitacora[]; tipo_salida: string; motivo?: string },
+  ) => pedir<DocumentoBitacora[]>('POST', '/bitacora', t, { 'Idempotency-Key': clave }),
+  reintentarBitacora: (id: number) => pedir<DocumentoBitacora>('POST', `/bitacora/${id}/reintentar`),
+  autorizarBitacora: (id: number) => pedir<DocumentoBitacora>('POST', `/bitacora/${id}/autorizar`),
+  rechazarBitacora: (id: number, nota: string) => pedir<DocumentoBitacora>('POST', `/bitacora/${id}/rechazar`, { nota }),
+  descartarBitacora: (id: number) => pedir<DocumentoBitacora>('POST', `/bitacora/${id}/descartar`),
   conciliacion: (branch_id: number) => pedir<Conciliacion>('GET', `/conciliacion${qs({ branch_id })}`),
   ajustesConciliacion: (branch_id: number) => pedir<AjusteConciliacion[]>('GET', `/conciliacion/ajustes${qs({ branch_id })}`),
   ajustar: (

@@ -15,8 +15,8 @@ export interface Cambio {
   nombre: string;
   /** Centésimas; negativo descuenta. */
   cantidad_c: number;
-  tipo: 'ENTRADA' | 'ACOMODO' | 'BAJA';
-  referencia_tipo: 'RECEPCION' | 'CONCILIACION';
+  tipo: 'ENTRADA' | 'SALIDA' | 'ACOMODO' | 'BAJA';
+  referencia_tipo: 'RECEPCION' | 'CONCILIACION' | 'BITACORA';
   referencia_id: number;
   usuario: string;
   ts: string;
