@@ -366,7 +366,10 @@ export function Ubicaciones({ sucursal }: { sucursal: Sucursal }) {
   const [filtro, setFiltro] = useState('');
   const [aviso, setAviso] = useState('');
   const [error, setError] = useState('');
-  const [lote, setLote] = useState({ zona: 'A', rack_desde: '1', rack_hasta: '4', niveles: '4', posiciones: '3' });
+  const [lote, setLote] = useState({ zona: 'P01', rack_desde: '1', rack_hasta: '1', niveles: '4', posiciones: '3' });
+  const [formato, setFormato] = useState<'corto' | 'estante'>('estante');
+  const dd = (n: string) => String(Number(n) || 1).padStart(2, '0');
+  const ejemplo = formato === 'estante' ? `${lote.zona.toUpperCase() || 'P01'}-E${dd(lote.rack_desde)}-N01-P01` : `${lote.zona.toUpperCase() || 'A'}-${dd(lote.rack_desde)}-1-1`;
   const [una, setUna] = useState({ codigo: '', zona: 'R', tipo: 'RECEPCION' });
 
   const total = (Number(lote.rack_hasta) - Number(lote.rack_desde) + 1) * Number(lote.niveles) * Number(lote.posiciones);
@@ -392,6 +395,7 @@ export function Ubicaciones({ sucursal }: { sucursal: Sucursal }) {
         rack_hasta: Number(lote.rack_hasta),
         niveles: Number(lote.niveles),
         posiciones: Number(lote.posiciones),
+        formato,
       });
       return `Se crearon ${r.creadas} ubicaciones${r.existentes ? ` (${r.existentes} ya existían)` : ''}.`;
     });
@@ -406,6 +410,14 @@ export function Ubicaciones({ sucursal }: { sucursal: Sucursal }) {
     });
   };
 
+  const PROCESO = [['RECIBO', 'RECEPCION'], ['APARTADOS', 'PISO'], ['SALIDAS', 'PISO'], ['REVISION', 'PISO']] as const;
+  const faltanProceso = PROCESO.filter(([c]) => !(lista.data ?? []).some((u) => u.codigo === c));
+  const crearProceso = () =>
+    correr(async () => {
+      for (const [codigo, tipo] of faltanProceso) await api.crearUbicacion({ branch_id: sucursal.id, zona: 'PROCESO', tipo, codigo });
+      return `Se crearon ${faltanProceso.map(([c]) => c).join(', ')}.`;
+    });
+
   const visibles = (lista.data ?? []).filter((u) => u.codigo.includes(filtro.trim().toUpperCase()));
   const campo = (k: keyof typeof lote, label: string, corto = true) => (
     <label className={`field ${corto ? 'corto' : ''}`}>
@@ -416,14 +428,21 @@ export function Ubicaciones({ sucursal }: { sucursal: Sucursal }) {
 
   return (
     <>
-      <Card title="Bloque de racks">
+      <Card title="Estantes y racks">
         <p className="muted note">
-          Crea todas las posiciones de una zona de una vez. El código queda como ZONA-RACK-NIVEL-POSICIÓN, por ejemplo A-01-2-3.
+          Crea todas las posiciones de uno o varios estantes de una vez. Los niveles se numeran desde abajo y las posiciones de izquierda a derecha, mirando el frente. La primera quedará como <span className="mono">{ejemplo}</span>.
         </p>
         <form className="linea" onSubmit={crearLote}>
-          {campo('zona', 'Zona')}
-          {campo('rack_desde', 'Rack desde')}
-          {campo('rack_hasta', 'Rack hasta')}
+          <label className="field">
+            <span>Código</span>
+            <select value={formato} onChange={(e) => setFormato(e.target.value as 'corto' | 'estante')}>
+              <option value="estante">Estante: P01-E04-N02-P03</option>
+              <option value="corto">Corto: A-01-2-3</option>
+            </select>
+          </label>
+          {campo('zona', formato === 'estante' ? 'Planta' : 'Zona')}
+          {campo('rack_desde', formato === 'estante' ? 'Estante desde' : 'Rack desde')}
+          {campo('rack_hasta', formato === 'estante' ? 'Estante hasta' : 'Rack hasta')}
           {campo('niveles', 'Niveles')}
           {campo('posiciones', 'Posiciones por nivel')}
           <button className="btn primary" disabled={!(total > 0)}>Crear {total > 0 ? total : ''} ubicaciones</button>
@@ -447,6 +466,12 @@ export function Ubicaciones({ sucursal }: { sucursal: Sucursal }) {
           </label>
           <button className="btn">Crear</button>
         </form>
+        {lista.data && faltanProceso.length > 0 && (
+          <div className="linea">
+            <button type="button" className="btn" onClick={crearProceso}>Crear zonas de proceso</button>
+            <span className="muted note">{faltanProceso.map(([c]) => c).join(', ')}: lo que está en recibo, apartado, por salir o en revisión, sin ocupar un estante.</span>
+          </div>
+        )}
         <Aviso texto={error} />
         <Aviso tono="ok" texto={aviso} />
       </Card>

@@ -1,3 +1,4 @@
+import { buscarUbicacion } from './ubicacion';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { BotonCamara } from './camara';
 import { api, type Sucursal, type Traspaso, type Ubicacion, type Variante } from '../api/wms';
@@ -258,7 +259,7 @@ function Recibir({ id, onListo }: { id: number; onListo: () => void }) {
   if (!t) return error ? <p className="err" role="alert">{error}</p> : <p className="muted">Cargando…</p>;
   const valor = (l: Traspaso['lineas'][number]) => contado[l.id] ?? String(l.cantidad);
   const codigo = (l: Traspaso['lineas'][number]) => (donde[l.id] ?? todas).trim().toUpperCase();
-  const ubicacion = (l: Traspaso['lineas'][number]) => ubis.find((u) => u.codigo === codigo(l));
+  const ubicacion = (l: Traspaso['lineas'][number]) => buscarUbicacion(ubis, codigo(l));
   const malas = [...new Set(t.lineas.filter((l) => codigo(l) && !ubicacion(l)).map(codigo))];
   const sinUbicar = t.lineas.some((l) => Number(valor(l)) > 0 && !codigo(l));
   const difiere = t.lineas.some((l) => Number(valor(l)) !== l.cantidad);

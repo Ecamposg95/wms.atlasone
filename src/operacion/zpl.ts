@@ -74,6 +74,21 @@ function encabezado(p: Papel, copias: number | null): string[] {
 const caben = (ancho: number, alto: number) => Math.max(1, Math.floor(ancho / (alto * 0.55)));
 const recortar = (t: string, n: number) => (t.length <= n ? t : `${t.slice(0, Math.max(1, n - 1)).trimEnd()}…`);
 
+/**
+ * Lo que va en las barras. En una etiqueta de ubicación, si el código con
+ * guiones obliga a barras de un punto (difíciles de leer con la cámara) y sin
+ * guiones caben de dos, se codifica sin guiones. El texto impreso no cambia.
+ */
+export function paraBarras(e: Pick<DatosEtiqueta, 'codigo' | 'grande'>, p: Papel): string {
+  const codigo = seguro(e.codigo);
+  if (!e.grande || !codigo.includes('-')) return codigo;
+  const k = p.dpi / 203;
+  const util = lienzo(p)[0] - 2 * Math.max(8, Math.round(12 * k));
+  const modulo = (c: string) => { try { return Math.floor(util / (simbolos(c).length * 11 + 22)); } catch { return 0; } };
+  const corto = codigo.replace(/-/g, '');
+  return modulo(codigo) < 2 && modulo(corto) > modulo(codigo) ? corto : codigo;
+}
+
 /** Una etiqueta (con sus copias). Lanza `EtiquetaNoCabe` si el código no entra a lo ancho. */
 export function zplEtiqueta(e: DatosEtiqueta, p: Papel, copias = 1): string {
   const [W, H] = lienzo(p);
@@ -117,9 +132,10 @@ export function zplEtiqueta(e: DatosEtiqueta, p: Papel, copias = 1): string {
   }
 
   if (codigo) {
+    const barras = paraBarras(e, p);
     let modulos: number;
     try {
-      modulos = simbolos(codigo).length * 11 + 2;
+      modulos = simbolos(barras).length * 11 + 2;
     } catch {
       throw new EtiquetaNoCabe(`«${codigo}» tiene caracteres que no van en un código de barras.`);
     }
@@ -129,7 +145,7 @@ export function zplEtiqueta(e: DatosEtiqueta, p: Papel, copias = 1): string {
     const abajo = H - margen - (e.grande ? 0 : altoCodigo + hueco);
     const alto = abajo - y;
     if (alto < Math.round(20 * k)) throw new EtiquetaNoCabe(`La etiqueta de ${p.alto_mm} mm es muy baja para el código de barras.`);
-    l.push(`^FO${Math.round((W - modulos * modulo) / 2)},${y}^BY${modulo},3,${alto}^BCN,${alto},N,N,N,A^FD${codigo}^FS`);
+    l.push(`^FO${Math.round((W - modulos * modulo) / 2)},${y}^BY${modulo},3,${alto}^BCN,${alto},N,N,N,A^FD${barras}^FS`);
     const sku = e.grande ? '' : seguro(e.sku ?? '');
     if (!e.grande && sku && sku !== codigo) {
       // Código a la izquierda y SKU a la derecha, en el mismo renglón.

@@ -24,6 +24,8 @@ export const LoteIn = z.object({
   rack_hasta: z.number().int().min(1).max(999),
   niveles: z.number().int().min(1).max(20),
   posiciones: z.number().int().min(1).max(50),
+  /** `estante`: PLANTA-E04-N02-P03 (planta, estante, nivel desde abajo, posición de izquierda a derecha). */
+  formato: z.enum(['corto', 'estante']).default('corto'),
 });
 
 export const MAX_LOTE = 2000;
@@ -121,8 +123,8 @@ export function crearLote(db: Db, ctx: Contexto, b: z.infer<typeof LoteIn>) {
     for (let r = b.rack_desde; r <= b.rack_hasta; r++)
       for (let n = 1; n <= b.niveles; n++)
         for (let p = 1; p <= b.posiciones; p++) {
-          const rack = pad(r);
-          const codigo = armarCodigo({ zona, rack, nivel: String(n), posicion: String(p) });
+          const rack = b.formato === 'estante' ? `E${pad(r)}` : pad(r);
+          const codigo = b.formato === 'estante' ? `${zona}-${rack}-N${pad(n)}-P${pad(p)}` : armarCodigo({ zona, rack, nivel: String(n), posicion: String(p) });
           creadas += Number(ins.run(ctx.sesion.orgId, b.branch_id, codigo, zona, rack, String(n), String(p), quien, ts).changes);
         }
   });

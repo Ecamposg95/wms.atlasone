@@ -7,7 +7,7 @@ import { useSesion } from './sesion';
 import { Card } from '../components/ui';
 import { barras } from './code128';
 import { AGENTE, agente, COLA_VALIDA, guardarImpresora, leerImpresora, type Impresora } from './impresora';
-import { descripcion, EtiquetaNoCabe, LIMITES, normalizar, zplAlineacion, zplGuardar, zplLote, zplPrueba, type Papel } from './zpl';
+import { descripcion, EtiquetaNoCabe, LIMITES, normalizar, paraBarras, zplAlineacion, zplGuardar, zplLote, zplPrueba, type Papel } from './zpl';
 
 /**
  * Etiquetas propias del WMS: de producto (nombre, talla, color y código de
@@ -72,13 +72,14 @@ function Barras({ codigo }: { codigo: string }) {
   );
 }
 
-function Hoja({ e }: { e: Etiqueta }) {
+function Hoja({ e, papel }: { e: Etiqueta; papel: Papel }) {
   return (
     <div className={`etiqueta${e.grande ? ' et-ubicacion' : ''}`}>
       {e.marca && <b className="et-marca">{e.marca}</b>}
-      <b className="et-titulo">{e.titulo}</b>
+      {/* Como en el papel: el código de la ubicación en un renglón, tan grande como quepa. */}
+      <b className="et-titulo" style={e.grande ? { fontSize: `min(calc(var(--et-h) * 0.26), calc((var(--et-w) - 4mm) / ${Math.max(e.titulo.length, 4) * 0.62}))`, whiteSpace: 'nowrap', display: 'block' } : undefined}>{e.titulo}</b>
       {e.detalle && <span className="et-detalle">{e.detalle}</span>}
-      <Barras codigo={e.codigo} />
+      <Barras codigo={paraBarras(e, papel)} />
       {e.sku && e.sku !== e.codigo ? <span className="et-codigo et-pie"><span>{e.codigo}</span><span>{e.sku}</span></span> : <span className="et-codigo">{e.codigo}</span>}
     </div>
   );
@@ -288,7 +289,7 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
               </p>
             )}
             <div className="et-previa" style={{ '--et-w': `${tam.w}mm`, '--et-h': `${tam.h}mm` } as React.CSSProperties}>
-              {etiquetas.slice(0, 12).map((e) => <Hoja key={e.clave} e={e} />)}
+              {etiquetas.slice(0, 12).map((e) => <Hoja key={e.clave} e={e} papel={imp.papel} />)}
             </div>
             {etiquetas.length > 12 && <p className="muted note">Se muestran 12 de {num(etiquetas.length)}.</p>}
           </>
@@ -301,7 +302,7 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
           <style>{`@page { size: ${tam.w}mm ${tam.h}mm; margin: 0; }`}</style>
           {atlasOn
             ? (demasiadas ? [] : lote).flatMap(({ p, n, v }) => (typeof v === 'object' ? Array.from({ length: n }, (_, i) => <EtiquetaAtlas key={`${p.variant_id}-${i}`} v={v} />) : []))
-            : (demasiadas ? [] : etiquetas).map((e) => <Hoja key={e.clave} e={e} />)}
+            : (demasiadas ? [] : etiquetas).map((e) => <Hoja key={e.clave} e={e} papel={imp.papel} />)}
         </div>,
         document.body,
       )}

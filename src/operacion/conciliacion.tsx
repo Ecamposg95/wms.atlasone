@@ -1,3 +1,4 @@
+import { buscarUbicacion } from './ubicacion';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, type AjusteConciliacion, type Conciliacion as Datos, type ItemConciliacion, type Sucursal, type Ubicacion } from '../api/wms';
 import { Card } from '../components/ui';
@@ -230,7 +231,7 @@ function Ajuste({
     const destino =
       tipo === 'baja'
         ? i.ubicaciones.find((u) => u.ubicacion === ubicacion)?.ubicacion_id
-        : ubicaciones.find((u) => u.codigo === ubicacion.trim().toUpperCase())?.id;
+        : buscarUbicacion(ubicaciones, ubicacion)?.id;
     if (!destino) return setError(`No existe la ubicación «${ubicacion}».`);
     const n = Number(cantidad);
     if (!(n > 0)) return setError('Cantidad mayor a cero.');
