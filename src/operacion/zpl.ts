@@ -23,7 +23,15 @@ export const PAPEL: Papel = { ancho_mm: 51, alto_mm: 25, dpi: 203, medio: 'gap',
 export const LIMITES = { ancho: [20, 120], alto: [10, 300], desplazamiento: 200, tono: [-30, 30], velocidad: [1, 14] } as const;
 const MEDIOS = { gap: 'Y', marca: 'M', continuo: 'N' } as const;
 
-export interface DatosEtiqueta { titulo: string; detalle: string; codigo: string; grande?: boolean }
+export interface DatosEtiqueta {
+  titulo: string;
+  detalle: string;
+  codigo: string;
+  grande?: boolean;
+  /** Etiqueta de producto: la marca va arriba del nombre y el SKU abajo, junto al código. */
+  marca?: string;
+  sku?: string;
+}
 
 export class EtiquetaNoCabe extends Error {}
 
@@ -85,13 +93,21 @@ export function zplEtiqueta(e: DatosEtiqueta, p: Papel, copias = 1): string {
     ? Math.round(Math.min(H * 0.34, (util / Math.max(titulo.length, 4)) / 0.6))
     : Math.round(Math.min(Math.max(H * 0.13, 18 * k), 44 * k));
   altoTitulo = Math.max(Math.round(14 * k), altoTitulo);
+  const marca = e.grande ? '' : seguro(e.marca ?? '');
+  if (marca) {
+    // Marca arriba, un poco más grande que el nombre (como en la etiqueta de Atlas ONE).
+    const altoMarca = Math.round(Math.max(14 * k, Math.min(H * 0.11, 30 * k)));
+    centrado(y, altoMarca, recortar(marca, caben(util, altoMarca)));
+    y += altoMarca + hueco;
+    altoTitulo = Math.round(Math.max(14 * k, Math.min(altoTitulo, altoMarca * 0.9)));
+  }
   const altoCodigo = Math.round(Math.max(14 * k, Math.min(altoTitulo * 0.8, 26 * k)));
   const minBarras = Math.round(Math.max(30 * k, H * 0.22));
   const detalle = seguro(e.detalle);
   const altoDetalle = Math.round(altoTitulo * (e.grande ? 0.4 : 0.85));
   const libre = (usado: number) => H - margen - usado - (codigo ? minBarras + hueco + (e.grande ? 0 : altoCodigo + hueco) : 0);
   // Dos renglones de título solo si sobra alto para todo lo demás.
-  const dosRenglones = !e.grande && titulo.length > caben(util, altoTitulo) && libre(y + 2 * altoTitulo + hueco) >= altoDetalle;
+  const dosRenglones = !e.grande && !marca && titulo.length > caben(util, altoTitulo) && libre(y + 2 * altoTitulo + hueco) >= altoDetalle;
   const renglones = dosRenglones ? 2 : 1;
   centrado(y, altoTitulo, recortar(titulo, caben(util, altoTitulo) * renglones), renglones);
   y += altoTitulo * renglones + hueco;
@@ -114,7 +130,14 @@ export function zplEtiqueta(e: DatosEtiqueta, p: Papel, copias = 1): string {
     const alto = abajo - y;
     if (alto < Math.round(20 * k)) throw new EtiquetaNoCabe(`La etiqueta de ${p.alto_mm} mm es muy baja para el código de barras.`);
     l.push(`^FO${Math.round((W - modulos * modulo) / 2)},${y}^BY${modulo},3,${alto}^BCN,${alto},N,N,N,A^FD${codigo}^FS`);
-    if (!e.grande) centrado(abajo + hueco, altoCodigo, codigo);
+    const sku = e.grande ? '' : seguro(e.sku ?? '');
+    if (!e.grande && sku && sku !== codigo) {
+      // Código a la izquierda y SKU a la derecha, en el mismo renglón.
+      const n = caben(util, altoCodigo);
+      const s = recortar(sku, Math.max(4, n - codigo.length - 2));
+      l.push(`^FO${margen},${abajo + hueco}^A0N,${altoCodigo},${altoCodigo}^FD${codigo}^FS`);
+      l.push(`^FO${margen},${abajo + hueco}^A0N,${altoCodigo},${altoCodigo}^FB${util},1,0,R^FD${s}^FS`);
+    } else if (!e.grande) centrado(abajo + hueco, altoCodigo, codigo);
   }
   l.push('^XZ');
   return l.join('\n');
@@ -125,13 +148,13 @@ export function zplLote(etiquetas: DatosEtiqueta[], p: Papel): string {
   const grupos: { e: DatosEtiqueta; copias: number }[] = [];
   for (const e of etiquetas) {
     const u = grupos[grupos.length - 1];
-    if (u && u.e.titulo === e.titulo && u.e.detalle === e.detalle && u.e.codigo === e.codigo && !!u.e.grande === !!e.grande) u.copias++;
+    if (u && u.e.titulo === e.titulo && u.e.detalle === e.detalle && u.e.codigo === e.codigo && (u.e.marca ?? '') === (e.marca ?? '') && (u.e.sku ?? '') === (e.sku ?? '') && !!u.e.grande === !!e.grande) u.copias++;
     else grupos.push({ e, copias: 1 });
   }
   return grupos.map((g) => zplEtiqueta(g.e, p, g.copias) + '\n').join('');
 }
 
-export const zplPrueba = (p: Papel) => zplEtiqueta({ titulo: 'Etiqueta de prueba WMS', detalle: descripcion(p), codigo: 'PRUEBA-WMS' }, p);
+export const zplPrueba = (p: Papel) => zplEtiqueta({ marca: 'ATLAS TECH', titulo: 'Etiqueta de prueba WMS', detalle: descripcion(p), codigo: '2017000000013', sku: 'PRUEBA-WMS' }, p);
 
 /** Marco al borde, cruz al centro y las medidas: si sale cortado o corrido, se ajusta el desplazamiento o el tamaño. */
 export function zplAlineacion(p: Papel): string {

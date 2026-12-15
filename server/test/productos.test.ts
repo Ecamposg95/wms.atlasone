@@ -121,3 +121,14 @@ describe('catálogo de productos', () => {
     expect((await api('POST', '/etiquetas/atlas', { items: [], papel: PAPEL })).status).toBe(422);
   });
 });
+
+import { partirNombre } from '../src/existencias.ts';
+describe('nombre de venta de Atlas ONE', () => {
+  it('separa marca y prenda', () => {
+    expect(partirNombre('Levis · Pantalón 501 · Azul, Talla 32', '32', 'Azul')).toEqual({ marca: 'Levis', producto: 'Pantalón 501' });
+    expect(partirNombre('Levis · Pantalón 501', null, null)).toEqual({ marca: 'Levis', producto: 'Pantalón 501' });
+    expect(partirNombre('Pantalón 501 · Talla 32', '32', null)).toEqual({ marca: null, producto: 'Pantalón 501' });
+    expect(partirNombre('Playera (Rojo / M)', 'M', 'Rojo')).toEqual({ marca: null, producto: 'Playera' });
+    expect(partirNombre('Playera', null, null)).toEqual({ marca: null, producto: 'Playera' });
+  });
+});

@@ -53,7 +53,7 @@ const ROLLOS = [[51, 25], [51, 51], [76, 51], [100, 50], [100, 150]] as const;
 const MAX = 1000;
 const num = (n: number) => n.toLocaleString('es-MX');
 
-interface Etiqueta { clave: string; titulo: string; detalle: string; codigo: string; grande?: boolean }
+interface Etiqueta { clave: string; titulo: string; detalle: string; codigo: string; grande?: boolean; marca?: string; sku?: string }
 
 function Barras({ codigo }: { codigo: string }) {
   const b = useMemo(() => {
@@ -75,10 +75,11 @@ function Barras({ codigo }: { codigo: string }) {
 function Hoja({ e }: { e: Etiqueta }) {
   return (
     <div className={`etiqueta${e.grande ? ' et-ubicacion' : ''}`}>
+      {e.marca && <b className="et-marca">{e.marca}</b>}
       <b className="et-titulo">{e.titulo}</b>
       {e.detalle && <span className="et-detalle">{e.detalle}</span>}
       <Barras codigo={e.codigo} />
-      <span className="et-codigo">{e.codigo}</span>
+      {e.sku && e.sku !== e.codigo ? <span className="et-codigo et-pie"><span>{e.codigo}</span><span>{e.sku}</span></span> : <span className="et-codigo">{e.codigo}</span>}
     </div>
   );
 }
@@ -144,7 +145,7 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
         .map((u) => ({ clave: `u${u.id}`, titulo: u.codigo, detalle: sucursal.nombre, codigo: u.codigo, grande: true }));
     }
     return productos.flatMap(({ p, copias }) => {
-      const e = { titulo: p.nombre, detalle: [p.talla && `Talla ${p.talla}`, p.color].filter(Boolean).join(' · '), codigo: p.barcode || p.sku || '' };
+      const e = { marca: p.marca ?? '', titulo: p.producto ?? p.nombre, detalle: [p.talla && `Talla ${p.talla}`, p.color].filter(Boolean).join(' · '), codigo: p.barcode || p.sku || '', sku: p.sku ?? '' };
       return Array.from({ length: Math.min(Math.max(Math.floor(Number(copias)) || 0, 0), MAX) }, (_, i) => ({ ...e, clave: `${p.variant_id}-${i}` }));
     });
   }, [tipo, alcance, ubis, productos, sucursal.nombre]);

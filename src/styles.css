@@ -464,3 +464,7 @@ div.etiqueta.et-sin { display: grid; place-items: center; text-align: center; fo
 .form-grid.campos { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 12px; }
 .extra > .btn { justify-self: start; }
 form > .form-row { margin-top: 12px; }
+.et-marca { font-size: calc(var(--et-h) * 0.12); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.et-marca + .et-titulo { font-size: calc(var(--et-h) * 0.1); font-weight: 400; -webkit-line-clamp: 1; }
+.et-pie { display: flex; justify-content: space-between; gap: 2mm; letter-spacing: 0; }
+.et-pie span:last-child { overflow: hidden; text-overflow: ellipsis; }

@@ -39,6 +39,23 @@ describe('ZPL de etiquetas', () => {
     expect(lote.match(/\^XA/g)).toHaveLength(3);
     expect(lote.match(/\^PQ\d+/g)).toEqual(['^PQ2', '^PQ1', '^PQ1']);
   });
+  it('la de producto lleva marca arriba y SKU abajo, sin salirse', () => {
+    const e = { marca: 'Levis', titulo: 'Pantalón 501', detalle: 'Talla 32 · Azul', codigo: '7501000000011', sku: 'LEV-501-AZU-32' };
+    const z = zplEtiqueta(e, PAPEL);
+    const y = (t: string) => Number(new RegExp(`\\^FO\\d+,(\\d+)\\^A0N[^\\n]*\\^FD${t}\\^FS`).exec(z)![1]);
+    expect(y('Levis')).toBeLessThan(y('Pantalón 501'));
+    expect(y('7501000000011')).toBe(y('LEV-501-AZU-32'));
+    expect(z).toMatch(/\^FB\d+,1,0,R\^FDLEV-501-AZU-32\^FS/);
+    for (const p of [PAPEL, normalizar({ ancho_mm: 30, alto_mm: 20 }), normalizar({ ancho_mm: 51, alto_mm: 51, dpi: 300 })]) {
+      const [W, H] = lienzo(p);
+      for (const m of zplEtiqueta(e, p).matchAll(/\^FO(\d+),(\d+)(?:\^A0N,(\d+)|\^BY\d+,3,(\d+))/g)) {
+        expect(Number(m[1])).toBeLessThan(W);
+        expect(Number(m[2]) + Number(m[3] ?? m[4])).toBeLessThanOrEqual(H);
+      }
+    }
+    // Sin código de barras el SKU es el código: no se repite.
+    expect(zplEtiqueta({ ...e, codigo: e.sku }, PAPEL).match(/LEV-501-AZU-32\^FS/g)).toHaveLength(2);
+  });
   it('normaliza valores fuera de rango', () => {
     expect(normalizar({ ancho_mm: 500, alto_mm: 1, dpi: 999 as never, dx: 900, tono: 99, velocidad: '' as never })).toEqual({ ancho_mm: 120, alto_mm: 10, dpi: 203, medio: 'gap', dx: 200, dy: 0, tono: 30, velocidad: null });
   });
