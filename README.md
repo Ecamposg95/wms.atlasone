@@ -73,6 +73,7 @@ En un build de producción **la demo no aparece**: solo Recepción, Ubicaciones,
 
 ## Operación (datos reales)
 
+- **Inicio**: la pantalla al entrar. Lo pendiente de la sucursal (traspasos por recibir o con diferencia, salidas por autorizar, documentos sin terminar, conteos abiertos o por aplicar, ajustes por verificar, productos que no cuadran con Atlas ONE), cada renglón con enlace a su pantalla; piezas que entraron y salieron hoy, ocupación de la bodega, atajos y los últimos movimientos. Solo lectura; si Atlas ONE no responde, lo propio del WMS se sigue viendo.
 - **Bitácora**: la tarjeta de papel F-WMS-01 (una por persona y por día, entradas y salidas) capturada en pantalla. Cada lado mueve la existencia real en Atlas ONE.
   - **Persona**: se elige del personal de la organización (primero el de la sucursal) o se escribe el nombre si es alguien de fuera. En Atlas ONE la lista de usuarios solo la leen administración y dueño, así que el WMS guarda una copia mínima (nombre, rol y sucursal) y la pone al día cuando uno de ellos abre la Bitácora.
   - **Entradas**: se aplican al registrar. En Atlas ONE quedan como entrada de proveedor, con la persona como proveedor.
