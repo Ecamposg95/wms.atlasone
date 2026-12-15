@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BotonCamara } from './camara';
+import { useTema } from './tema';
 import { api, type Existencia, type Sucursal, type Ubicacion } from '../api/wms';
 import { Card, Icon } from '../components/ui';
 
@@ -63,11 +64,12 @@ function armar(ubis: Ubicacion[]) {
 
 type Rgb = [number, number, number];
 const mezcla = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const css = (c: Rgb, sombra = 1, alfa = 1) => `rgba(${Math.round(c[0] * sombra)},${Math.round(c[1] * sombra)},${Math.round(c[2] * sombra)},${alfa})`;
-const CLARO: Rgb = [214, 218, 242];
-const INDIGO: Rgb = [46, 43, 95];
-const EMBER: Rgb = [242, 98, 42];
-const VACIO: Rgb = [244, 244, 249];
+const css = (c: Rgb, sombra = 1, alfa = 1) => `rgba(${c.map((v) => Math.min(255, Math.round(v * sombra))).join(',')},${alfa})`;
+/** Colores del lienzo por tema (el canvas no lee variables de CSS). Más piezas = más contraste con el fondo. */
+const PALETAS = {
+  claro: { poco: [214, 218, 242] as Rgb, mucho: [46, 43, 95] as Rgb, ember: [242, 98, 42] as Rgb, vacio: [244, 244, 249] as Rgb, piso: '#f8f8fb', pisoLinea: '#c9cbd9', zona: '#55546b', rotulo: '#62617a', elegida: '#17162b', hallada: '#b53a09', vaciaLinea: 'rgba(23,22,43,.5)', borde: 0.55 },
+  oscuro: { poco: [58, 56, 112] as Rgb, mucho: [154, 166, 224] as Rgb, ember: [255, 106, 31] as Rgb, vacio: [36, 35, 43] as Rgb, piso: '#161514', pisoLinea: '#34322f', zona: '#a8a29a', rotulo: '#8a837b', elegida: '#f5f2ee', hallada: '#ffd3a8', vaciaLinea: 'rgba(245,242,238,.45)', borde: 1.35 },
+};
 
 function dentro(p: Punto, poli: Punto[]) {
   let d = false;
@@ -128,6 +130,7 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
       const cv = lienzo.current;
       const ctx = cv?.getContext('2d');
       if (!cv || !ctx) return;
+      const pal = PALETAS[document.documentElement.dataset.tema === 'oscuro' ? 'oscuro' : 'claro'];
       const dpr = window.devicePixelRatio || 1;
       const w = cv.clientWidth, h = cv.clientHeight;
       if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
@@ -160,16 +163,16 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
       ctx.font = "11px 'JetBrains Mono', ui-monospace, monospace";
       for (const s of modelo.pisos) {
         poli([p2(s.x0, 0, s.z0), p2(s.x1, 0, s.z0), p2(s.x1, 0, s.z1), p2(s.x0, 0, s.z1)]);
-        ctx.fillStyle = '#f8f8fb';
+        ctx.fillStyle = pal.piso;
         ctx.fill();
-        ctx.strokeStyle = '#c9cbd9';
+        ctx.strokeStyle = pal.pisoLinea;
         ctx.stroke();
         const [tx, ty] = p2((s.x0 + s.x1) / 2, 0, s.z1 + 0.9);
-        ctx.fillStyle = '#55546b';
+        ctx.fillStyle = pal.zona;
         ctx.textAlign = 'center';
         ctx.fillText(`ZONA ${s.zona}`, tx, ty);
       }
-      ctx.fillStyle = '#62617a';
+      ctx.fillStyle = pal.rotulo;
       // El rótulo del rack va del lado desde el que se mira.
       for (const r of modelo.rotulos) {
         const [tx, ty] = p2(r.x, 0, r.z);
@@ -194,15 +197,15 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
         ];
         const elegida = c.u.id === sel;
         const hallada = halladas?.has(c.u.id);
-        const color = elegida || hallada ? EMBER : c.u.piezas > 0 ? mezcla(CLARO, INDIGO, Math.sqrt(c.u.piezas / maxPiezas)) : VACIO;
+        const color = elegida || hallada ? pal.ember : c.u.piezas > 0 ? mezcla(pal.poco, pal.mucho, Math.sqrt(c.u.piezas / maxPiezas)) : pal.vacio;
         const vacia = !(c.u.piezas > 0) && !elegida && !hallada;
         ctx.globalAlpha = (halladas && !hallada && !elegida ? 0.22 : 1) * (c.u.activa ? 1 : 0.45) * (vacia ? 0.34 : 1);
         ctx.setLineDash(c.u.activa ? [] : [3, 3]);
         ctx.lineWidth = elegida ? 2 : 1;
-        ctx.strokeStyle = elegida ? '#17162b' : hallada ? '#b53a09' : vacia ? 'rgba(23,22,43,.5)' : css(color, 0.55);
+        ctx.strokeStyle = elegida ? pal.elegida : hallada ? pal.hallada : vacia ? pal.vaciaLinea : css(color, pal.borde);
         [0.74, 0.87, 1].forEach((sombra, i) => {
           poli(caras[i]);
-          ctx.fillStyle = css(vacia ? VACIO : color, vacia ? 0.9 + i * 0.05 : sombra);
+          ctx.fillStyle = css(vacia ? pal.vacio : color, vacia ? 0.9 + i * 0.05 : sombra);
           ctx.fill();
           ctx.stroke();
         });
@@ -214,7 +217,8 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
     });
   }, []);
 
-  useEffect(pintar, [pintar, ubis, sel, nivel, halladas]);
+  const tema = useTema();
+  useEffect(pintar, [pintar, ubis, sel, nivel, halladas, tema]);
   useEffect(() => {
     const cv = lienzo.current;
     if (!cv) return;

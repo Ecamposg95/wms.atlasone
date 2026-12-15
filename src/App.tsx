@@ -8,6 +8,7 @@ import { Conciliacion } from './operacion/conciliacion';
 import { Conteo } from './operacion/conteo';
 import { Escaner } from './operacion/escaner';
 import { Etiquetas } from './operacion/etiquetas';
+import { BotonTema } from './operacion/tema';
 import { Traspasos } from './operacion/traspasos';
 import { Existencias, Inventario, Recepcion, Ubicaciones } from './operacion/vistas';
 const Bodega3D = lazy(() => import('./operacion/bodega3d'));
@@ -170,6 +171,7 @@ export default function App() {
                 <span>{ROLES[sesion.usuario.role] ?? sesion.usuario.role}</span>
               </div>
             </div>
+            <BotonTema />
             <button className="icono" onClick={salir} aria-label="Salir" title="Salir">
               <Icon name="salir" />
             </button>
