@@ -2,30 +2,35 @@
 
 Documento de relevo para continuar el trabajo sobre el **Agente de Impresión**
 desde el WMS. Escrito el 2026-12-14 con el WMS en producción en la versión
-`e324962` (PR #9).
+`e324962` (PR #9). Revisado el mismo día contra el código del agente
+(versión 3.1.0): la sección 3 dice qué quedó resuelto.
 
 ## 1. Qué es el agente
 
 - Programa local que corre en cada computadora con impresora y habla con ella.
   Es común a todos los productos de Atlas.
-- **Repositorio:** <https://github.com/Ecamposg95/Atlas-Print-Agent>
-  (no está clonado en `~/Dev`; el código del agente NO está en `atlas-one` ni en
-  este repo). En Atlas ONE `GET /api/printer/download-agent` redirige ahí.
+- **Repositorio:** <https://github.com/Ecamposg95/Print-Agent-AtlasONE>
+  (el nombre viejo `Atlas-Print-Agent` redirige ahí). Clonado en
+  `~/Dev/Print-Agent-AtlasONE`; el agente está en `legacy/print_agent/core/main.py`
+  y su contrato en `docs/integracion-agentes.md`. No está en `atlas-one` ni en
+  este repo. En Atlas ONE `GET /api/printer/download-agent` redirige ahí.
 - Escucha en **`https://127.0.0.1:9100`** con certificado autofirmado: el
   navegador debe aceptarlo una vez abriendo `https://localhost:9100`.
 - Arranque: manual (`impresora_*.sh`) o como servicio (systemd en Linux,
   LaunchAgent `com.atlasone.print-agent` en macOS). Runbook en `atlas-one`:
   `docs/superpowers/runbooks/print-agent-autostart.md`.
-- **Orígenes permitidos:** variable `ATLAS_AGENT_ORIGINS` más un «regex de
-  fábrica». Los instaladores traen `DEFAULT_ORIGINS="https://app.atlasone.com.mx"`
-  y aceptan `--origins`.
+- **Orígenes permitidos:** un «regex de fábrica» que acepta `localhost`,
+  `127.0.0.1`, `*.up.railway.app` y **`atlasone.com.mx` con cualquier
+  subdominio**, más los que se agreguen en `ATLAS_AGENT_ORIGINS` (o `--origins`
+  al instalar). `https://wms.atlasone.com.mx` entra de fábrica desde la v3:
+  no hace falta reinstalar nada.
 
 ### Rutas que usa el WMS (las mismas que usa Atlas ONE)
 
 | Ruta | Uso | Respuesta esperada |
 |---|---|---|
 | `GET /health` | ¿está vivo? | 200 |
-| `GET /printers` | impresoras de la computadora | `{ "printers": ["cola", …] }` |
+| `GET /printers` | impresoras de la computadora | `{ "printers": ["cola", …] }`; si no pudo leerlas (sin CUPS, sin `win32print`) responde 200 con `{ "printers": [], "error": "…" }`, y el WMS muestra ese error |
 | `POST /print` | imprimir | cuerpo `{ "printer_name": "cola", "content_base64": "…" }`; error en `detail` |
 
 Atlas ONE usa además `/diagnostics`, `/printers/detect`, `/printers/install`,
@@ -56,36 +61,47 @@ Pantalla **Etiquetas** → tarjeta **Impresora de etiquetas** → **Configurar**
   La página no manda `Content-Security-Policy`, así que nada bloquea
   `https://localhost:9100`.
 
-## 3. Lo que NO está comprobado (empezar por aquí)
+## 3. Lo que ya se resolvió y lo que falta comprobar
 
-1. **¿El agente acepta el origen `https://wms.atlasone.com.mx`?** No se pudo
-   verificar. Si no lo acepta, el navegador falla igual que si el agente
-   estuviera apagado («Failed to fetch») y la pantalla muestra «No hay conexión
-   con el Agente de Impresión». Revisar en el repo del agente cómo valida
-   orígenes (el regex de fábrica y `ATLAS_AGENT_ORIGINS`) y decidir:
-   - agregar `wms.atlasone.com.mx` al regex de fábrica (mejor: cualquier caja
-     actualizada funciona sin reinstalar), o
-   - reinstalar cada caja con `--origins "https://app.atlasone.com.mx,https://wms.atlasone.com.mx"`.
-2. **Forma real de las respuestas** de `/printers` y de los errores de `/print`.
-   El cliente tolera `{printers: [...]}`, una lista suelta y objetos con `name`,
-   y lee el error de `detail`, `message` o `error`; confirmar contra el código.
-3. **Que `/print` mande el ZPL crudo.** En Linux la cola CUPS debe estar en modo
-   *raw* (el agente tiene `/printers/install` para eso). Si la cola tiene
-   controlador, el ZPL saldría impreso como texto.
-4. **Impresión en una Zebra física.** El ZPL solo se validó en un simulador
+Resuelto leyendo el código del agente (3.1.0, `legacy/print_agent/core/main.py`):
+
+1. **El agente acepta `https://wms.atlasone.com.mx`.** Lo cubre el regex de
+   fábrica (`https://([a-z0-9-]+\.)?atlasone\.com\.mx`). Si la pantalla dice
+   «No hay conexión con el Agente de Impresión» con el agente abierto y el
+   certificado aceptado, la causa probable es el permiso **«Acceso a la red
+   local» de Chrome**: se concede por sitio y por computadora, así que el que
+   tiene `app.atlasone.com.mx` no cuenta para `wms.atlasone.com.mx`.
+2. **Forma de las respuestas.** `/printers` devuelve `{printers: string[]}`;
+   cuando no puede leer las impresoras manda la lista vacía y el motivo en
+   `error`, con status 200. El cliente ahora muestra ese motivo en lugar de
+   «Sin impresoras detectadas» (`src/operacion/impresora.test.ts`). Los errores
+   de `/print` vienen en `detail` (FastAPI), que el cliente ya leía.
+3. **Preflight de CORS.** El agente responde `OPTIONS` en cualquier ruta, con
+   `Access-Control-Allow-Private-Network: true` y `Content-Type` permitido.
+
+Falta comprobar:
+
+4. **Que `/print` mande el ZPL crudo en Linux.** El agente **no** pasa `-o raw`
+   en Linux (sí en macOS): la cola CUPS debe estar creada en modo *raw*. Ubuntu
+   da de alta sola la Zebra USB con controlador (`ZTC-GX420t`), que filtra el
+   ZPL; así pasó en la caja de Eleven Boutique. `/diagnostics` dice por cola si
+   es raw (`is_raw`). Runbook: `installers/agent/README.md` §2.1 del repo del
+   agente.
+5. **Impresión en una Zebra física.** El ZPL solo se validó en un simulador
    (Labelary) y los códigos con un decodificador. Falta: alineación real,
    tono, lectura con el lector de la bodega, rollos de 51×25 y de ubicación.
-5. **Preflight de CORS.** `POST /print` con `Content-Type: application/json`
-   dispara `OPTIONS`; el agente debe responderlo para el origen del WMS.
+6. **Un 200 de `/print` no garantiza papel.** Con la impresora apagada el
+   spooler acepta el trabajo y el agente responde éxito (hallazgo conocido del
+   agente, C-06). El estado real llegará con `GET /jobs/{job_id}` en el agente
+   unificado.
 
 ## 4. Ideas de trabajo en el agente
 
-- Permitir `*.atlasone.com.mx` (o una lista de productos Atlas) en el regex de
-  fábrica, con prueba.
 - Que `/health` (o una ruta nueva) diga si el origen que pregunta está
-  permitido, para que el WMS distinga «apagado» de «origen no permitido».
-- En el WMS: usar `/diagnostics` para mostrar el estado de la cola (pausada,
-  no *raw*) y ofrecer instalar la cola desde la pantalla, como Atlas ONE.
+  permitido, para que el WMS distinga «apagado» de «origen o permiso de red
+  local bloqueado».
+- En el WMS: usar `/diagnostics` para avisar si la cola elegida no es *raw* o
+  está pausada, y ofrecer instalarla desde la pantalla, como Atlas ONE.
 - Tabletas Android: Atlas ONE imprime por la app puente RawBT
   (`esImpresoraAndroid` / `imprimirPorRawbt`); el WMS no lo tiene.
 
@@ -97,7 +113,7 @@ Pantalla **Etiquetas** → tarjeta **Impresora de etiquetas** → **Configurar**
 - Dibujar el ZPL: `POST http://api.labelary.com/v1/printers/{8|12}dpmm/labels/{ancho}x{alto}/0/`
   (pulgadas; 8dpmm = 203 dpi, 12dpmm = 300 dpi). **Solo con datos de prueba**:
   es un servicio externo.
-- Pruebas automáticas: `src/operacion/zpl.test.ts` y `code128.test.ts`
+- Pruebas automáticas: `src/operacion/zpl.test.ts`, `code128.test.ts` e `impresora.test.ts`
   (`npm test`).
 
 ## 6. Lecciones de esta etapa

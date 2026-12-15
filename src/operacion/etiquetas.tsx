@@ -270,6 +270,7 @@ function Configuracion({ imp, onCambio }: { imp: Impresora; onCambio: (i: Impres
     setAviso(null);
     if (!(await agente.disponible())) return setConexion('no');
     setConexion('si');
+    setColas([]);
     try {
       setColas(await agente.impresoras());
     } catch (e) {
@@ -340,7 +341,7 @@ function Configuracion({ imp, onCambio }: { imp: Impresora; onCambio: (i: Impres
           <ol>
             <li>Abre el agente (el mismo que imprime los tickets de Atlas ONE).</li>
             <li>Abre <a className="enlace" href={AGENTE} target="_blank" rel="noreferrer">{AGENTE}</a> una vez y acepta la advertencia del certificado.</li>
-            <li>El agente debe permitir este sitio (<span className="mono">{location.origin}</span>): se instala con <span className="mono">--origins</span>.</li>
+            <li>Si el agente ya está abierto, en Chrome permite el <strong>Acceso a la red local</strong> para este sitio (<span className="mono">{location.origin}</span>), en el icono junto a la dirección. Se da por sitio y por computadora: el de Atlas ONE no cuenta para el WMS.</li>
           </ol>
           <button className="btn" onClick={buscar}>Reintentar</button>
         </div>
