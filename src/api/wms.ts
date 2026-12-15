@@ -118,6 +118,21 @@ export interface ProductoInventario {
   disponible: number;
   ubicaciones: { ubicacion: string; cantidad: number }[];
 }
+export interface Movimiento {
+  id: number;
+  created_at: string;
+  tipo: string;
+  cantidad: number;
+  saldo: number;
+  origen: string;
+  folio: string;
+  usuario: string | null;
+  ubicacion_id: number;
+  ubicacion: string;
+  variant_id: string;
+  sku: string | null;
+  nombre: string | null;
+}
 export interface Reacomodo {
   id: number;
   folio: string;
@@ -307,6 +322,8 @@ export const api = {
     pedir<Traspaso>('POST', '/traspasos', t, { 'Idempotency-Key': clave }),
   recibirTraspaso: (id: number, lineas: { linea_id: number; cantidad_recibida: number; ubicacion_id?: number | null }[]) => pedir<Traspaso>('POST', `/traspasos/${id}/recibir`, { lineas }),
   resolverTraspaso: (id: number, lineas: { linea_id: number; resolucion: string }[], nota?: string) => pedir<Traspaso>('POST', `/traspasos/${id}/resolver`, { lineas, nota }),
+  movimientos: (f: { branch_id: number; q?: string; tipo?: string; origen?: string; desde?: string; hasta?: string; tz?: number; limit?: number; offset?: number }) =>
+    pedir<{ total: number; items: Movimiento[] }>('GET', `/movimientos${qs(f)}`),
   reacomodos: (branch_id: number) => pedir<Reacomodo[]>('GET', `/reacomodos${qs({ branch_id })}`),
   reacomodar: (r: { branch_id: number; origen_id: number; destino_id: number; lineas: { variant_id: string; cantidad: number }[]; nota?: string }, clave: string) =>
     pedir<Reacomodo>('POST', '/reacomodos', r, { 'Idempotency-Key': clave }),

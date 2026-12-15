@@ -10,6 +10,7 @@ import * as conciliacion from './conciliacion.ts';
 import * as existencias from './existencias.ts';
 import * as conteos from './conteos.ts';
 import * as personal from './personal.ts';
+import * as movimientos from './movimientos.ts';
 import * as reacomodos from './reacomodos.ts';
 import * as recepciones from './recepciones.ts';
 import * as traspasos from './traspasos.ts';
@@ -205,6 +206,21 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
       }),
     ),
   );
+
+  // ── Historial de movimientos por ubicación (solo lectura) ────────────────
+  app.get('/movimientos', (c) => {
+    const q = (k: string) => c.req.query(k) || undefined;
+    return c.json(
+      movimientos.listar(db, c.get('ctx'), {
+        branch_id: entero(c.req.query('branch_id'), 'branch_id'),
+        q: q('q'), variant_id: q('variant_id'), tipo: q('tipo'), origen: q('origen'), desde: q('desde'), hasta: q('hasta'),
+        ubicacion_id: q('ubicacion_id') ? entero(q('ubicacion_id'), 'ubicacion_id') : undefined,
+        tz: Number(c.req.query('tz') ?? 0),
+        limit: Number(c.req.query('limit') ?? 50),
+        offset: Number(c.req.query('offset') ?? 0),
+      }),
+    );
+  });
 
   // ── Existencias por ubicación ────────────────────────────────────────────
   app.get('/existencias', (c) =>
