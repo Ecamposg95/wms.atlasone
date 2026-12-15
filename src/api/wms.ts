@@ -113,6 +113,8 @@ export interface ProductoInventario {
   barcode: string | null;
   talla: string | null;
   color: string | null;
+  marca?: string | null;
+  producto?: string;
   existencia: number;
   apartado: number;
   disponible: number;

@@ -53,6 +53,22 @@ export function listar(
   return { total, items };
 }
 
+/**
+ * Atlas ONE entrega a la bodega el nombre de venta ya armado
+ * («Marca · Prenda Modelo · Color, Talla M», o «Prenda (Color / M)» sin marca
+ * ni modelo) y no la marca aparte. La etiqueta los quiere separados.
+ */
+export function partirNombre(nombre: string, talla: string | null, color: string | null): { marca: string | null; producto: string } {
+  const t = (talla ?? '').trim(), c = (color ?? '').trim();
+  const partes = nombre.split(' · ').map((x) => x.trim()).filter(Boolean);
+  const atributos = [c, t && `Talla ${t}`].filter(Boolean).join(', ');
+  if (atributos && partes.length > 1 && partes[partes.length - 1] === atributos) partes.pop();
+  if (partes.length >= 2) return { marca: partes[0], producto: partes.slice(1).join(' · ') };
+  const viejo = [c, t].filter(Boolean).join(' / ');
+  const solo = partes[0] ?? nombre;
+  return { marca: null, producto: viejo && solo.endsWith(` (${viejo})`) ? solo.slice(0, -viejo.length - 3) : solo };
+}
+
 export interface ProductoInventario {
   variant_id: string;
   nombre: string;
@@ -60,6 +76,9 @@ export interface ProductoInventario {
   barcode: string | null;
   talla: string | null;
   color: string | null;
+  /** Marca y nombre de la prenda por separado (para la etiqueta). */
+  marca: string | null;
+  producto: string;
   /** Lo que Atlas ONE tiene en la sucursal. */
   existencia: number;
   /** Piezas de salidas por autorizar. */
@@ -108,6 +127,7 @@ export async function inventario(
       barcode: i.barcode,
       talla: i.talla,
       color: i.color,
+      ...partirNombre(i.nombre, i.talla, i.color),
       existencia: Number(i.existencia),
       apartado: Number(i.apartado ?? 0),
       disponible: Number(i.disponible ?? i.existencia),

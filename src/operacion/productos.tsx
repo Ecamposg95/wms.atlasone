@@ -15,7 +15,7 @@ const nombreVar = (v: VarianteProducto) => [v.color, v.talla].filter(Boolean).jo
 function etiquetar(p: Producto, variantes = p.variantes) {
   sessionStorage.setItem(
     K_ETIQUETAR,
-    JSON.stringify(variantes.map((v) => ({ variant_id: v.id, nombre: p.nombre, sku: v.sku, barcode: v.barcode, talla: v.talla, color: v.color, existencia: v.existencia, apartado: 0, disponible: v.existencia, ubicaciones: [] }))),
+    JSON.stringify(variantes.map((v) => ({ variant_id: v.id, nombre: p.nombre, marca: p.marca, producto: p.nombre, sku: v.sku, barcode: v.barcode, talla: v.talla, color: v.color, existencia: v.existencia, apartado: 0, disponible: v.existencia, ubicaciones: [] }))),
   );
   window.location.hash = '/etiquetas';
 }
