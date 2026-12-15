@@ -13,6 +13,8 @@ export interface Config {
   respaldosDir: string;
   /** Respaldos diarios que se conservan. */
   respaldosConservar: number;
+  /** Hay credencial de Claude: se activa la lectura de etiquetas con foto. */
+  lectorEtiquetas: boolean;
   /** Commit desplegado, para /api/salud. */
   version: string;
 }
@@ -26,6 +28,7 @@ export function leerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     staticDir: env.WMS_STATIC_DIR ?? 'dist',
     respaldosDir: env.WMS_RESPALDOS_DIR ?? '',
     respaldosConservar: Number(env.WMS_RESPALDOS_CONSERVAR ?? 14),
+    lectorEtiquetas: !!env.ANTHROPIC_API_KEY,
     version: env.WMS_VERSION ?? 'desarrollo',
   };
 }

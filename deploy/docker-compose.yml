@@ -15,6 +15,9 @@ services:
       # interno no está. Ver server/src/transporte.ts.
       ATLAS_HOST: app.atlasone.com.mx
       WMS_RESPALDOS_CONSERVAR: "14"
+      # Lectura de etiquetas con foto (Productos). La llave va en el archivo
+      # .env de esta carpeta, nunca en el repo; vacía = función apagada.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - ./datos:/data
       - /srv/backups/wms:/respaldos

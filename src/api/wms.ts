@@ -416,6 +416,9 @@ export const api = {
   aplicarConteo: (id: number) => pedir<ConteoDetalle>('POST', `/conteos/${id}/aplicar`),
   productos: (f: { branch_id: number; q?: string; limit?: number; offset?: number }) => pedir<{ total: number; items: Producto[] }>('GET', `/productos${qs(f)}`),
   producto: (id: string) => pedir<Producto>('GET', `/productos/${encodeURIComponent(id)}`),
+  lectorActivo: () => pedir<{ activo: boolean }>('GET', '/productos/lector'),
+  leerEtiqueta: (foto: { media_type: string; data: string }) =>
+    pedir<{ nombre: string; modelo: string; color: string; talla: string; marca: string; codigo_barras: string; texto_original: string }>('POST', '/productos/leer-etiqueta', foto),
   catalogosProducto: () => pedir<{ departamentos: { id: string; nombre: string }[]; marcas: { id: string; nombre: string }[] }>('GET', '/productos/catalogos'),
   skuSugerido: (f: { nombre?: string; marca?: string; modelo?: string; color?: string; talla?: string }) => pedir<{ sku: string; available: boolean }>('GET', `/productos/sku-sugerido${qs(f)}`),
   crearProducto: (p: { branch_id: number; nombre: string; sku: string; precio: number; costo: number; variantes: VarianteEntrada[]; [k: string]: unknown }) => pedir<Producto>('POST', '/productos', p),
