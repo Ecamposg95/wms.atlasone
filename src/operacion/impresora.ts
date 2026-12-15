@@ -56,6 +56,20 @@ export function comandoColaRaw(cola: string, uri: string | null): string {
   return `sudo lpadmin -p ${nombre} -E -v ${comillas(uri ?? '<conexión de lpinfo -v>')} -m raw`;
 }
 
+/**
+ * Nombre de la cola raw que se crea para la Zebra: `zebra`, como en la guía de
+ * instalación del agente. Se crea aparte de la que Ubuntu da de alta sola (esa
+ * trae controlador y Ubuntu puede volver a crearla). Si `zebra` es justo la
+ * cola elegida se convierte ahí mismo; si es otra, no se pisa.
+ */
+export function nombreColaRaw(colas: string[], elegida: string): string {
+  const libre = (n: string) => n === elegida || !colas.includes(n);
+  if (libre('zebra')) return 'zebra';
+  let i = 2;
+  while (!libre(`zebra-${i}`)) i++;
+  return `zebra-${i}`;
+}
+
 export const agente = {
   async disponible(): Promise<boolean> {
     try {
@@ -103,6 +117,20 @@ export const agente = {
     } catch {
       return null;
     }
+  },
+  /**
+   * Crea una cola CUPS raw con la conexión de la impresora (`/printers/install`:
+   * `lpadmin -m raw`, `cupsenable`, `cupsaccept`). Devuelve el nombre que quedó.
+   */
+  async crearColaRaw(nombre: string, uri: string): Promise<string> {
+    const r = await pedir(
+      '/printers/install',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uri, queue_name: nombre, set_default: false }) },
+      30000,
+    );
+    const d = (await r.json().catch(() => ({}))) as { queue_name?: unknown; detail?: string };
+    if (!r.ok) throw new Error(`El agente no pudo crear la cola: ${d.detail ?? `respondió ${r.status}`}`);
+    return typeof d.queue_name === 'string' && d.queue_name ? d.queue_name : nombre;
   },
   /** Reanuda una cola pausada (`cupsenable` y `cupsaccept` en el agente). */
   async reanudar(cola: string): Promise<void> {

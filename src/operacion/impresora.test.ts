@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { agente, comandoColaRaw } from './impresora';
+import { agente, comandoColaRaw, nombreColaRaw } from './impresora';
 
 const responder = (cuerpo: unknown, status = 200) =>
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(cuerpo), { status })));
@@ -86,5 +86,34 @@ describe('agente.reanudar', () => {
     await expect(agente.reanudar('Zebra')).rejects.toThrow('cupsenable: Forbidden');
     responder({ detail: 'cupsenable: Forbidden' }, 500);
     await expect(agente.reanudar('Zebra')).rejects.toThrow('sudo cupsenable Zebra && sudo cupsaccept Zebra');
+  });
+});
+
+describe('nombreColaRaw', () => {
+  it('usa «zebra», como la guía de instalación del agente', () => {
+    expect(nombreColaRaw(['ZTC-GX420t', 'thermal80'], 'ZTC-GX420t')).toBe('zebra');
+  });
+  it('si «zebra» es la cola elegida, la convierte en raw ahí mismo', () => {
+    expect(nombreColaRaw(['zebra'], 'zebra')).toBe('zebra');
+  });
+  it('no pisa otra cola que ya se llame así', () => {
+    expect(nombreColaRaw(['ZTC-GX420t', 'zebra', 'zebra-2'], 'ZTC-GX420t')).toBe('zebra-3');
+  });
+});
+
+describe('agente.crearColaRaw', () => {
+  it('pide al agente la cola raw con la conexión de la impresora y devuelve su nombre', async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({ status: 'installed', queue_name: 'zebra', uri: 'usb://Zebra/GX420t', steps: [] })));
+    vi.stubGlobal('fetch', f);
+    expect(await agente.crearColaRaw('zebra', 'usb://Zebra/GX420t')).toBe('zebra');
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://localhost:9100/printers/install');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ uri: 'usb://Zebra/GX420t', queue_name: 'zebra', set_default: false });
+  });
+
+  it('si no puede, dice el motivo del agente', async () => {
+    responder({ detail: "Permiso denegado al crear la cola. El usuario del agente no está en el grupo 'lpadmin'." }, 500);
+    await expect(agente.crearColaRaw('zebra', 'usb://Zebra/GX420t')).rejects.toThrow("no está en el grupo 'lpadmin'");
   });
 });
