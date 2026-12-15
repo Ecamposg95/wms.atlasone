@@ -118,6 +118,17 @@ export interface ProductoInventario {
   disponible: number;
   ubicaciones: { ubicacion: string; cantidad: number }[];
 }
+export interface Reacomodo {
+  id: number;
+  folio: string;
+  origen: string;
+  destino: string;
+  nota: string | null;
+  usuario: string | null;
+  created_at: string;
+  piezas: number;
+  lineas: { variant_id: string; sku: string | null; nombre: string; cantidad: number }[];
+}
 export interface Traspaso {
   id: number;
   folio: string;
@@ -294,6 +305,9 @@ export const api = {
     pedir<Traspaso>('POST', '/traspasos', t, { 'Idempotency-Key': clave }),
   recibirTraspaso: (id: number, lineas: { linea_id: number; cantidad_recibida: number }[]) => pedir<Traspaso>('POST', `/traspasos/${id}/recibir`, { lineas }),
   resolverTraspaso: (id: number, lineas: { linea_id: number; resolucion: string }[], nota?: string) => pedir<Traspaso>('POST', `/traspasos/${id}/resolver`, { lineas, nota }),
+  reacomodos: (branch_id: number) => pedir<Reacomodo[]>('GET', `/reacomodos${qs({ branch_id })}`),
+  reacomodar: (r: { branch_id: number; origen_id: number; destino_id: number; lineas: { variant_id: string; cantidad: number }[]; nota?: string }, clave: string) =>
+    pedir<Reacomodo>('POST', '/reacomodos', r, { 'Idempotency-Key': clave }),
   conteos: (branch_id: number) => pedir<Conteo[]>('GET', `/conteos${qs({ branch_id })}`),
   conteo: (id: number) => pedir<ConteoDetalle>('GET', `/conteos/${id}`),
   crearConteo: (c: { branch_id: number; zona?: string; rack?: string; a_ciegas: boolean }) => pedir<ConteoDetalle>('POST', '/conteos', c),

@@ -84,6 +84,7 @@ En un build de producción **la demo no aparece**: solo Recepción, Ubicaciones,
 - **Traspasos**: enviar mercancía a otra sucursal, recibir lo que llega y aclarar diferencias, con las reglas de Atlas ONE (el documento vive allá). Envía y recibe quien opera la sucursal, incluido el bodeguero; las diferencias las aclara gerencia, administración o el dueño. Las ubicaciones se ajustan después en Conciliación.
 - **Bodega 3D**: la bodega armada con sus ubicaciones (zona, rack, nivel, posición); el color dice cuántas piezas hay. Se gira, se acerca, se filtra por nivel y se busca un producto para ver dónde está. Canvas 2D propio, sin WebGL ni librerías.
 - **Conteo**: conteo físico por ubicación, con escáner y a ciegas si se quiere. Es propio del WMS y lo usa cualquier rol de bodega. Al aplicar corrige dónde está cada pieza; no cambia la existencia de Atlas ONE (allá el conteo es solo de administración y dueño) y lo que no cuadre aparece en Conciliación. Una ubicación que se movió después de contarla se omite.
+- **Reacomodo**: pasar piezas de una ubicación a otra en tres pasos (de dónde, qué, a dónde), con cámara o lector; «Mover todo» vacía una ubicación. Deja folio `REA-…` e historial. Solo cambia dónde está cada pieza en el WMS; la existencia en Atlas ONE no cambia. Lo hace cualquier rol de bodega.
 - **Tema claro y oscuro**: botón de sol/luna en el menú y en la entrada. Sin elección, sigue al sistema; se guarda por navegador. La interfaz es la referencia de UI de Atlas: ver [`docs/UI-REFERENCIA.md`](docs/UI-REFERENCIA.md).
 - **Escáner con la cámara**: los códigos de barras se leen con la cámara del teléfono, la tableta o la computadora, sin lector de mano.
   - Pantalla **Escáner**: se lee un código y dice qué es: el producto (existencia, apartado, disponible y dónde está) o la ubicación (qué tiene).
@@ -127,8 +128,7 @@ Solo en desarrollo (o con `VITE_MOSTRAR_DEMO=1`).
 
 ## Siguientes pasos
 
-1. **Reacomodo** entre ubicaciones (solo WMS, no toca Atlas ONE).
-2. **Ubicación en traspasos**: tomar de una ubicación al enviar y acomodar al recibir, sin pasar por Conciliación.
-3. **Ajuste de existencia en Atlas ONE desde un conteo** (hoy solo administración y dueño, en Atlas ONE).
-4. **Postgres** en lugar de SQLite cuando haya más de un proceso.
-5. **Llave de servidor** (como `channel_keys` de Atlas ONE) para lectores RFID y procesos sin usuario.
+1. **Ubicación en traspasos**: tomar de una ubicación al enviar y acomodar al recibir, sin pasar por Conciliación.
+2. **Ajuste de existencia en Atlas ONE desde un conteo** (hoy solo administración y dueño, en Atlas ONE).
+3. **Postgres** en lugar de SQLite cuando haya más de un proceso.
+4. **Llave de servidor** (como `channel_keys` de Atlas ONE) para lectores RFID y procesos sin usuario.

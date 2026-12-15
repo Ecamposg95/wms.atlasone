@@ -221,6 +221,30 @@ const MIGRACIONES: string[] = [
     PRIMARY KEY (org_id, clave)
   );
   `,
+  // 7: reacomodos entre ubicaciones (solo WMS).
+  `
+  CREATE TABLE reacomodos (
+    id          INTEGER PRIMARY KEY,
+    org_id      INTEGER NOT NULL,
+    branch_id   INTEGER NOT NULL,
+    origen_id   INTEGER NOT NULL REFERENCES ubicaciones(id),
+    destino_id  INTEGER NOT NULL REFERENCES ubicaciones(id),
+    nota        TEXT,
+    usuario     TEXT,
+    clave       TEXT,
+    created_at  TEXT    NOT NULL
+  );
+  CREATE UNIQUE INDEX ux_reacomodos_clave ON reacomodos (org_id, clave) WHERE clave IS NOT NULL;
+  CREATE INDEX ix_reacomodos_sucursal ON reacomodos (org_id, branch_id, id);
+  CREATE TABLE reacomodo_lineas (
+    reacomodo_id INTEGER NOT NULL REFERENCES reacomodos(id),
+    variant_id   TEXT    NOT NULL,
+    sku          TEXT,
+    nombre       TEXT    NOT NULL,
+    cantidad_c   INTEGER NOT NULL CHECK (cantidad_c > 0)
+  );
+  CREATE INDEX ix_reacomodo_lineas ON reacomodo_lineas (reacomodo_id);
+  `,
 ];
 
 export type Db = DatabaseSync;
