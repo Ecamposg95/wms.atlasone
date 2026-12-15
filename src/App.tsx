@@ -5,15 +5,16 @@ import { Login } from './operacion/login';
 import { ConSesion, useSesion } from './operacion/sesion';
 import { Bitacora } from './operacion/bitacora';
 import { Conciliacion } from './operacion/conciliacion';
-import { Existencias, Recepcion, Ubicaciones } from './operacion/vistas';
+import { Existencias, Inventario, Recepcion, Ubicaciones } from './operacion/vistas';
 import { CycleCounts, DigitalTwin, Exceptions, Fleet, Inventory, Overview, Rfid, SettingsView } from './views/views';
 
 /** Operación: datos reales vía la API del WMS y Atlas ONE. */
 const OPERACION = [
   ['bitacora', 'Bitácora', 'Bitácora de bodega'],
   ['recepcion', 'Recepción', 'Recepción de mercancía'],
+  ['inventario', 'Inventario', 'Inventario de productos'],
   ['ubicaciones', 'Ubicaciones', 'Ubicaciones'],
-  ['existencias', 'Existencias', 'Existencias por ubicación'],
+  ['existencias', 'Por ubicación', 'Existencias por ubicación'],
   ['conciliacion', 'Conciliación', 'Conciliación con Atlas ONE'],
 ] as const;
 
@@ -61,6 +62,7 @@ export default function App() {
   const views: Record<string, ReactNode> = {
     bitacora: <ConSesion>{({ sucursal }) => <Bitacora key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     recepcion: <ConSesion>{({ sucursal }) => <Recepcion key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
+    inventario: <ConSesion>{({ sucursal }) => <Inventario key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     ubicaciones: <ConSesion>{({ sucursal }) => <Ubicaciones key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     existencias: <ConSesion>{({ sucursal }) => <Existencias key={sucursal.id} sucursal={sucursal} />}</ConSesion>,
     conciliacion: <ConSesion>{({ sucursal }) => <Conciliacion key={sucursal.id} sucursal={sucursal} />}</ConSesion>,

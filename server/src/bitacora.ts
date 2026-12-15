@@ -3,6 +3,7 @@ import { AtlasError, type AtlasClient, type TipoSalida } from './atlas.ts';
 import { HttpError, exigirSucursal, nombreUsuario, type Contexto } from './auth.ts';
 import { aCentesimas, ahora, deCentesimas, enTransaccion, type Db } from './db.ts';
 import { moverExistencia } from './inventario.ts';
+import * as personal from './personal.ts';
 
 /**
  * Bitácora de bodega: la tarjeta de papel F-WMS-01 (una por persona y por día,
@@ -37,13 +38,16 @@ const LineaIn = z.object({
 export const TarjetaIn = z
   .object({
     branch_id: z.number().int().positive(),
-    persona: z.string().trim().min(1, 'Escribe el nombre de la persona.').max(120),
+    /** Empleado elegido del directorio; si viene, su nombre manda sobre `persona`. */
+    persona_id: z.number().int().positive().nullish(),
+    persona: z.string().trim().max(120).default(''),
     entradas: z.array(LineaIn).max(300).default([]),
     salidas: z.array(LineaIn).max(300).default([]),
     tipo_salida: z.enum(['USO_INTERNO', 'MERMA', 'DEVOLUCION_PROVEEDOR']).default('USO_INTERNO'),
     motivo: z.string().trim().max(200).nullish(),
     notas: z.string().trim().max(300).nullish(),
   })
+  .refine((t) => t.persona_id != null || t.persona.length > 0, { message: 'Elige a la persona o escribe su nombre.' })
   .refine((t) => t.entradas.length + t.salidas.length > 0, { message: 'Agrega al menos una entrada o una salida.' });
 
 export const RechazoIn = z.object({ nota: z.string().trim().min(1, 'Escribe por qué se rechaza.').max(300) });
@@ -157,6 +161,13 @@ export async function registrar(
   const previos = db.prepare('SELECT id FROM bitacora_documentos WHERE org_id = ? AND clave = ? ORDER BY id').all(org, clave);
   if (previos.length) return { documentos: previos.map((p) => obtener(db, ctx, p.id as number)), nueva: false };
 
+  let persona = body.persona;
+  if (body.persona_id != null) {
+    const p = personal.buscar(db, org, body.persona_id);
+    if (!p) throw new HttpError(422, 'Esa persona ya no está en el personal de la organización. Elige otra.');
+    persona = p.nombre;
+  }
+
   const lados: [Lado, z.infer<typeof LineaIn>[], string][] = [
     ['ENTRADA', body.entradas, 'entradas'],
     ['SALIDA', body.salidas, 'salidas'],
@@ -210,8 +221,8 @@ export async function registrar(
     let n = (db.prepare('SELECT COUNT(*) AS n FROM bitacora_documentos WHERE org_id = ?').get(org) as { n: number }).n;
     const ins = db.prepare(
       `INSERT INTO bitacora_documentos
-         (org_id, branch_id, folio, clave, lado, persona, fecha, tipo_salida, motivo, notas, estado, usuario_id, usuario, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', ?, ?, ?)`,
+         (org_id, branch_id, folio, clave, lado, persona, persona_user_id, fecha, tipo_salida, motivo, notas, estado, usuario_id, usuario, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', ?, ?, ?)`,
     );
     const insL = db.prepare(
       'INSERT INTO bitacora_lineas (documento_id, ubicacion_id, variant_id, sku, nombre, cantidad_c) VALUES (?, ?, ?, ?, ?, ?)',
@@ -221,7 +232,7 @@ export async function registrar(
       if (!p.lineas.length) continue;
       const folio = `BIT-${String(++n).padStart(6, '0')}`;
       const r = ins.run(
-        org, body.branch_id, folio, clave, p.lado, body.persona, hoyMx(),
+        org, body.branch_id, folio, clave, p.lado, persona, body.persona_id ?? null, hoyMx(),
         p.lado === 'SALIDA' ? body.tipo_salida : null, p.lado === 'SALIDA' ? body.motivo || null : null, body.notas || null,
         ctx.usuario.id, nombreUsuario(ctx.usuario), ahora(),
       );
@@ -440,6 +451,7 @@ export async function dia(db: Db, atlas: AtlasClient, ctx: Contexto, branchId: n
   const f = fecha ?? hoyMx();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) throw new HttpError(400, 'Fecha inválida (AAAA-MM-DD).');
   await revisarPendientes(db, atlas, ctx, branchId);
+  await personal.actualizarSiToca(db, atlas, ctx);
   const org = ctx.sesion.orgId;
 
   const docs = db
@@ -462,10 +474,12 @@ export async function dia(db: Db, atlas: AtlasClient, ctx: Contexto, branchId: n
     .prepare("SELECT * FROM bitacora_documentos WHERE org_id = ? AND branch_id = ? AND estado = 'POR_AUTORIZAR' ORDER BY id")
     .all(org, branchId)
     .map((r) => aDocumento(db, r));
+  // Nombres escritos a mano antes (gente que no es del personal: choferes, proveedores).
   const personas = db
-    .prepare('SELECT persona FROM bitacora_documentos WHERE org_id = ? AND branch_id = ? GROUP BY persona COLLATE NOCASE ORDER BY MAX(id) DESC LIMIT 40')
+    .prepare('SELECT persona FROM bitacora_documentos WHERE org_id = ? AND branch_id = ? AND persona_user_id IS NULL GROUP BY persona COLLATE NOCASE ORDER BY MAX(id) DESC LIMIT 40')
     .all(org, branchId)
     .map((r) => r.persona as string);
+  const directorio = personal.listar(db, org);
 
   return {
     fecha: f,
@@ -474,6 +488,9 @@ export async function dia(db: Db, atlas: AtlasClient, ctx: Contexto, branchId: n
     tarjetas: [...tarjetas.values()].sort((a, b) => a.persona.localeCompare(b.persona, 'es')),
     por_autorizar: porAutorizar,
     personas,
+    personal: directorio.personas,
+    personal_actualizado: directorio.actualizado,
+    puede_actualizar_personal: personal.puedeActualizar(ctx),
   };
 }
 

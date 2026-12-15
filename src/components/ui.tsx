@@ -38,6 +38,7 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
       </>
     ),
     bitacora: <path d="M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1zM12 3v18M7.5 8h2M7.5 12h2M7.5 16h2M14.5 8h2M14.5 12h2M14.5 16h2" />,
+    inventario: <path d="M3 8l9-5 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8M7.5 5.5l9 5" />,
     recepcion: <path d="M3 13h4l2 3h6l2-3h4M5 13V6a1 1 0 011-1h12a1 1 0 011 1v7M12 7v6M9.5 10.5L12 13l2.5-2.5M3 13v5a1 1 0 001 1h16a1 1 0 001-1v-5" />,
     ubicaciones: <path d="M4 20V4M20 20V4M4 9h16M4 14.5h16M8 6.5h3M13 12h3M8 17.5h3" />,
     existencias: <path d="M4 6h16M4 12h16M4 18h10M17 16l2 2 3-3" />,

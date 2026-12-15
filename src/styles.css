@@ -210,3 +210,7 @@ tr.tachado td { text-decoration: line-through; color: var(--dax-faint); }
 .lado table { min-width: 0; }
 .lado td { padding-top: 8px; padding-bottom: 8px; }
 .doc table tr:first-child td { border-top: 0; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dax-muted); white-space: nowrap; }
+.enlace { padding: 0; border: 0; background: none; color: var(--dax-ember-text); text-decoration: underline; cursor: pointer; font: inherit; }
+.field small { font-size: 12px; }
+.field > label > span { font-size: 13px; color: var(--dax-muted); }

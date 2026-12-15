@@ -164,6 +164,49 @@ describe('bitácora de bodega', () => {
     expect(baja.status).toBe(409);
   });
 
+  it('el personal lo trae un dueño y después cualquiera elige de la lista', async () => {
+    // Antes de que entre un dueño no hay directorio, y un bodeguero no lo puede traer.
+    expect((await dia()).personal).toEqual([]);
+    expect((await api('POST', '/personal/actualizar')).status).toBe(403);
+    const delDueno = await dia('dueno'); // al consultar, el dueño lo pone al día
+    expect(delDueno.puede_actualizar_personal).toBe(true);
+    expect(delDueno.personal.map((p: any) => p.nombre)).toEqual(['Beto Bodega', 'Carla Caja', 'dueno', 'Gloria Gerente']);
+    const d = await dia();
+    expect(d.puede_actualizar_personal).toBe(false);
+    const carla = d.personal.find((p: any) => p.nombre === 'Carla Caja');
+    expect(carla).toMatchObject({ rol: 'CAJERO', branch_id: 10 });
+
+    const r = await tarjeta({ persona: '', persona_id: carla.id, entradas: [camisa(2)] });
+    expect(r.body[0]).toMatchObject({ persona: 'Carla Caja', estado: 'APLICADA' });
+    expect(atlas.estado.movimientos[0].proveedor).toBe('Carla Caja');
+    expect((await tarjeta({ persona: '', persona_id: 999, entradas: [camisa(1)] })).status).toBe(422);
+    expect((await tarjeta({ persona: '', entradas: [camisa(1)] })).status).toBe(422);
+
+    // Otra persona, escrita a mano, sigue funcionando y se recuerda aparte.
+    await tarjeta({ persona: 'Chofer Paquetería', entradas: [camisa(1)] });
+    expect((await dia()).personas).toEqual(['Chofer Paquetería']);
+
+    // Una baja en Atlas ONE deja de ofrecerse, pero la tarjeta vieja conserva el nombre.
+    atlas.estado.bajas.push('cajera');
+    const lista = (await api('POST', '/personal/actualizar', undefined, 'dueno')).body;
+    expect(lista.personas.map((p: any) => p.nombre)).not.toContain('Carla Caja');
+    expect((await dia()).tarjetas.map((t: any) => t.persona)).toContain('Carla Caja');
+  });
+
+  it('el inventario muestra existencia, apartado, disponible y ubicaciones', async () => {
+    await tarjeta({ entradas: [camisa(10, 'A-01-1-1')] });
+    await tarjeta({ salidas: [camisa(3, 'A-01-1-1')] }); // por autorizar: aparta 3
+    const inv = (await api('GET', '/inventario?branch_id=10')).body;
+    expect(inv.total).toBe(1);
+    expect(inv.items[0]).toMatchObject({
+      sku: 'CAM-001', existencia: 10, apartado: 3, disponible: 7, ubicaciones: [{ ubicacion: 'A-01-1-1', cantidad: 10 }],
+    });
+    const todo = (await api('GET', '/inventario?branch_id=10&todas=1')).body;
+    expect(todo.items.map((i: any) => i.sku)).toEqual(['CAM-001', 'PAN-002']);
+    expect((await api('GET', '/inventario?branch_id=10&q=pant&todas=1')).body.items).toHaveLength(1);
+    expect((await api('GET', '/inventario?branch_id=11')).status).toBe(404);
+  });
+
   it('otra sucursal u otro rol no entran', async () => {
     expect((await api('GET', '/bitacora?branch_id=11')).status).toBe(404);
     expect((await api('GET', '/bitacora?branch_id=10', undefined, 'cajera')).status).toBe(403);

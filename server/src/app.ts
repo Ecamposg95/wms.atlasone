@@ -8,6 +8,7 @@ import type { Db } from './db.ts';
 import * as bitacora from './bitacora.ts';
 import * as conciliacion from './conciliacion.ts';
 import * as existencias from './existencias.ts';
+import * as personal from './personal.ts';
 import * as recepciones from './recepciones.ts';
 import * as ubicaciones from './ubicaciones.ts';
 
@@ -122,6 +123,7 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
     const { documentos, nueva } = await bitacora.registrar(db, atlas, c.get('ctx'), body, clave);
     return c.json(documentos, nueva ? 201 : 200);
   });
+  app.post('/personal/actualizar', async (c) => c.json(await personal.actualizar(db, atlas, c.get('ctx'))));
   app.post('/bitacora/:id/reintentar', async (c) =>
     c.json(await bitacora.sincronizar(db, atlas, c.get('ctx'), entero(c.req.param('id'), 'id'))),
   );
@@ -152,6 +154,19 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
   );
   app.post('/conciliacion/baja', async (c) =>
     c.json(await conciliacion.ajustar(db, atlas, c.get('ctx'), 'BAJA', conciliacion.AjusteIn.parse(await cuerpo(c))), 201),
+  );
+
+  // ── Inventario de productos: existencia de Atlas ONE + ubicaciones del WMS ──
+  app.get('/inventario', async (c) =>
+    c.json(
+      await existencias.inventario(db, atlas, c.get('ctx'), {
+        branch_id: entero(c.req.query('branch_id'), 'branch_id'),
+        q: c.req.query('q'),
+        todas: c.req.query('todas') === '1',
+        limit: Number(c.req.query('limit') ?? 50),
+        offset: Number(c.req.query('offset') ?? 0),
+      }),
+    ),
   );
 
   // ── Existencias por ubicación ────────────────────────────────────────────

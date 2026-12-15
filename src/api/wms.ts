@@ -106,6 +106,18 @@ export interface AjusteConciliacion {
   created_at: string;
 }
 
+export interface ProductoInventario {
+  variant_id: string;
+  nombre: string;
+  sku: string | null;
+  barcode: string | null;
+  talla: string | null;
+  color: string | null;
+  existencia: number;
+  apartado: number;
+  disponible: number;
+  ubicaciones: { ubicacion: string; cantidad: number }[];
+}
 export interface LineaBitacora {
   id?: number;
   variant_id: string;
@@ -137,7 +149,18 @@ export interface DiaBitacora {
   hoy: string;
   tarjetas: { persona: string; documentos: DocumentoBitacora[]; total_entradas: number; total_salidas: number }[];
   por_autorizar: DocumentoBitacora[];
+  /** Nombres escritos a mano antes (gente que no es del personal). */
   personas: string[];
+  /** Empleados de la organización, copiados de Atlas ONE. */
+  personal: Persona[];
+  personal_actualizado: string | null;
+  puede_actualizar_personal: boolean;
+}
+export interface Persona {
+  id: number;
+  nombre: string;
+  rol: string;
+  branch_id: number | null;
 }
 
 export class ApiError extends Error {
@@ -209,8 +232,9 @@ export const api = {
   bitacora: (branch_id: number, fecha?: string) => pedir<DiaBitacora>('GET', `/bitacora${qs({ branch_id, fecha })}`),
   registrarTarjeta: (
     clave: string,
-    t: { branch_id: number; persona: string; entradas: LineaBitacora[]; salidas: LineaBitacora[]; tipo_salida: string; motivo?: string },
+    t: { branch_id: number; persona: string; persona_id?: number; entradas: LineaBitacora[]; salidas: LineaBitacora[]; tipo_salida: string; motivo?: string },
   ) => pedir<DocumentoBitacora[]>('POST', '/bitacora', t, { 'Idempotency-Key': clave }),
+  actualizarPersonal: () => pedir<{ personas: Persona[]; actualizado: string | null }>('POST', '/personal/actualizar'),
   reintentarBitacora: (id: number) => pedir<DocumentoBitacora>('POST', `/bitacora/${id}/reintentar`),
   autorizarBitacora: (id: number) => pedir<DocumentoBitacora>('POST', `/bitacora/${id}/autorizar`),
   rechazarBitacora: (id: number, nota: string) => pedir<DocumentoBitacora>('POST', `/bitacora/${id}/rechazar`, { nota }),
@@ -221,6 +245,8 @@ export const api = {
     tipo: 'acomodar' | 'baja',
     a: { branch_id: number; variant_id: string; ubicacion_id: number; cantidad: number; nota?: string },
   ) => pedir<{ ubicacion: string; cantidad: number; diferencia_restante: number }>('POST', `/conciliacion/${tipo}`, a),
+  inventario: (f: { branch_id: number; q?: string; todas?: 1; limit?: number; offset?: number }) =>
+    pedir<{ total: number; items: ProductoInventario[] }>('GET', `/inventario${qs(f)}`),
   existencias: (f: { branch_id: number; q?: string; ubicacion_id?: number; limit?: number; offset?: number }) =>
     pedir<{ total: number; items: Existencia[] }>('GET', `/existencias${qs(f)}`),
 };
