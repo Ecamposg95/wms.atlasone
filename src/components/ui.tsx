@@ -43,6 +43,7 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     ubicaciones: <path d="M4 20V4M20 20V4M4 9h16M4 14.5h16M8 6.5h3M13 12h3M8 17.5h3" />,
     existencias: <path d="M4 6h16M4 12h16M4 18h10M17 16l2 2 3-3" />,
     conciliacion: <path d="M7 4L3 8l4 4M3 8h13a4 4 0 010 8h-1M17 20l4-4-4-4M21 16H8a4 4 0 010-8h1" />,
+    plano: <path d="M3 4h18v16H3V4zM3 10h7M10 4v9M14 20v-7h7M14 13h-1" />,
     bodega3d: <path d="M12 2l9 5v10l-9 5-9-5V7l9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5v4" />,
     sol: <path d="M12 16a4 4 0 100-8 4 4 0 000 8zM12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" />,
     luna: <path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z" />,
