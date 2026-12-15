@@ -1,3 +1,4 @@
+import { buscarUbicacion } from './ubicacion';
 import { useEffect, useMemo, useState } from 'react';
 import { Card } from '../components/ui';
 import { BotonCamara } from './camara';
@@ -30,7 +31,7 @@ export function Reacomodo({ sucursal }: { sucursal: Sucursal }) {
   };
   useEffect(cargar, [sucursal.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const buscar = (codigo: string) => ubis?.find((u) => u.codigo === codigo.trim().toUpperCase());
+  const buscar = (codigo: string) => (ubis ? buscarUbicacion(ubis, codigo) : undefined);
   const uOrigen = buscar(origen), uDestino = buscar(destino);
 
   // Al elegir el origen se trae lo que tiene.

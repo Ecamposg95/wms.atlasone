@@ -1,3 +1,4 @@
+import { buscarUbicacion } from './ubicacion';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { BotonCamara } from './camara';
 import { api, type DiaBitacora, type DocumentoBitacora, type LineaBitacora, type Persona, type Sucursal, type Ubicacion, type Variante } from '../api/wms';
@@ -366,7 +367,7 @@ function AgregarRenglon({
     if (!(n > 0) || Math.round(n * 100) !== n * 100) return setError('Pares: mayor a cero.');
     if (lado === 'salidas' && n > variante.existencia) return setError(`Atlas ONE solo tiene ${num(variante.existencia)} de ese producto en esta sucursal.`);
     const codigo = ubicacion.trim().toUpperCase();
-    const u = codigo ? ubicaciones.find((x) => x.codigo === codigo) : undefined;
+    const u = codigo ? buscarUbicacion(ubicaciones, codigo) : undefined;
     if (codigo && !u) return setError(`No existe la ubicación «${ubicacion}». Déjala vacía si no aplica.`);
     onAgregar({ variant_id: variante.variant_id, sku: variante.sku, nombre: variante.nombre, cantidad: n, ubicacion_id: u?.id ?? null, ubicacion: u?.codigo ?? null });
     setVariante(null);

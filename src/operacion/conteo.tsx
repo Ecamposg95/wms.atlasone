@@ -1,3 +1,4 @@
+import { buscarUbicacion } from './ubicacion';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AjusteAtlas } from './ajuste-atlas';
 import { BotonCamara } from './camara';
@@ -229,7 +230,7 @@ function Elegir({ c, onElegir }: { c: ConteoDetalle; onElegir: (id: number) => v
   const [codigo, setCodigo] = useState('');
   const [error, setError] = useState('');
   const ir = (texto: string) => {
-    const u = c.detalle.find((x) => x.codigo === texto.trim().toUpperCase());
+    const u = buscarUbicacion(c.detalle, texto);
     if (!u) return setError(`${texto.trim().toUpperCase()} no es parte de este conteo.`);
     onElegir(u.ubicacion_id);
   };

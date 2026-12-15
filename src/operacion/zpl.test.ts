@@ -56,6 +56,13 @@ describe('ZPL de etiquetas', () => {
     // Sin código de barras el SKU es el código: no se repite.
     expect(zplEtiqueta({ ...e, codigo: e.sku }, PAPEL).match(/LEV-501-AZU-32\^FS/g)).toHaveLength(2);
   });
+  it('una ubicación larga lleva las barras sin guiones para que salgan gruesas', () => {
+    const z = zplEtiqueta({ titulo: 'P01-E04-N02-P03', detalle: 'Caridad', codigo: 'P01-E04-N02-P03', grande: true }, PAPEL);
+    expect(z).toContain('^FDP01-E04-N02-P03^FS');
+    expect(z).toMatch(/\^BY2,3,\d+\^BCN,\d+,N,N,N,A\^FDP01E04N02P03\^FS/);
+    // Las cortas no cambian.
+    expect(zplEtiqueta({ titulo: 'A-01-2-3', detalle: '', codigo: 'A-01-2-3', grande: true }, PAPEL)).toContain('A^FDA-01-2-3^FS');
+  });
   it('normaliza valores fuera de rango', () => {
     expect(normalizar({ ancho_mm: 500, alto_mm: 1, dpi: 999 as never, dx: 900, tono: 99, velocidad: '' as never })).toEqual({ ancho_mm: 120, alto_mm: 10, dpi: 203, medio: 'gap', dx: 200, dy: 0, tono: 30, velocidad: null });
   });

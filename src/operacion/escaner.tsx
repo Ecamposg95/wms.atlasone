@@ -1,3 +1,4 @@
+import { buscarUbicacion } from './ubicacion';
 import { useRef, useState, type FormEvent } from 'react';
 import { Card } from '../components/ui';
 import { BotonCamara } from './camara';
@@ -37,7 +38,7 @@ export function Escaner({ sucursal }: { sucursal: Sucursal }) {
     try {
       ubicaciones.current ??= api.ubicaciones(sucursal.id).catch((e) => { ubicaciones.current = null; throw e; });
       const [ubis, inv] = await Promise.all([ubicaciones.current, api.inventario({ branch_id: sucursal.id, q: texto, todas: 1, limit: 12 })]);
-      const u = ubis.find((x) => x.codigo === texto.toUpperCase());
+      const u = buscarUbicacion(ubis, texto);
       const contenido = u ? (await api.existencias({ branch_id: sucursal.id, ubicacion_id: u.id, limit: 200 })).items : [];
       if (mio !== turno.current) return;
       const exactos = inv.items.filter((p) => p.barcode === texto || p.sku?.toUpperCase() === texto.toUpperCase());

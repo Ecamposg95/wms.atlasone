@@ -183,3 +183,16 @@ describe('agruparPorVariante', () => {
     expect(agruparPorVariante([l(0.1), l(0.2)])[0].cantidad).toBe('0.30');
   });
 });
+
+describe('bloque con código de estantes', () => {
+  it('crea PLANTA-E04-N02-P03 y distingue plantas', async () => {
+    for (const zona of ['p01', 'pb']) {
+      const r = await api('POST', '/ubicaciones/lote', { branch_id: 10, zona, rack_desde: 4, rack_hasta: 4, niveles: 2, posiciones: 3, formato: 'estante' });
+      expect(r.status).toBe(201);
+      expect(r.body.creadas).toBe(6);
+    }
+    const l = (await api('GET', '/ubicaciones?branch_id=10')).body as { codigo: string }[];
+    expect(l.find((u) => u.codigo === 'P01-E04-N02-P03')).toMatchObject({ zona: 'P01', rack: 'E04', nivel: '2', posicion: '3' });
+    expect(l.some((u) => u.codigo === 'PB-E04-N02-P03')).toBe(true);
+  });
+});
