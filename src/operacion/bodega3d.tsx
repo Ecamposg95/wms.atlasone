@@ -36,7 +36,7 @@ type Punto = [number, number];
  * junto a otra, con cada estante en su lugar; después, lo que el croquis no
  * tiene: zonas a lo ancho, racks hacia el fondo, niveles hacia arriba.
  */
-function armar(ubis: Ubicacion[], plantas: PlantaPlano[]) {
+function armar(ubis: Ubicacion[], plantas: PlantaPlano[], solo = '') {
   const cajas: Caja[] = [];
   const pisos: Piso[] = [];
   const rotulos: Rotulo[] = [];
@@ -47,6 +47,11 @@ function armar(ubis: Ubicacion[], plantas: PlantaPlano[]) {
   let alto = 1;
   for (const p of plantas) {
     if (!p.elementos.length) continue;
+    if (solo && p.codigo !== solo) {
+      // Otra planta: sus estantes no se dibujan ni se acomodan aparte.
+      for (const el of p.elementos) if (el.tipo === 'estante') for (const u of ubis) if (u.zona === p.codigo && u.rack === el.codigo) puestas.add(u.id);
+      continue;
+    }
     const minX = Math.min(...p.elementos.map((e) => e.x)), maxX = Math.max(...p.elementos.map((e) => e.x + e.w));
     const minY = Math.min(...p.elementos.map((e) => e.y)), maxY = Math.max(...p.elementos.map((e) => e.y + e.h));
     for (const el of p.elementos) {
@@ -74,7 +79,7 @@ function armar(ubis: Ubicacion[], plantas: PlantaPlano[]) {
     pisos.push({ texto: `${p.codigo} · ${p.nombre}`, x0: x0 - 1, x1: x0 + ancho + 1, z0: -1, z1: fondo + 1 });
     x0 += ancho + 4.5;
   }
-  const resto = ubis.filter((u) => !puestas.has(u.id));
+  const resto = solo ? [] : ubis.filter((u) => !puestas.has(u.id));
   for (const zona of [...new Set(resto.map((u) => u.zona))].sort(natural)) {
     const deZona = resto.filter((u) => u.zona === zona);
     const enRack = deZona.filter((u) => u.rack && u.nivel && u.posicion);
@@ -134,6 +139,8 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
   const [error, setError] = useState('');
   const [sel, setSel] = useState<number | null>(null);
   const [nivel, setNivel] = useState(0);
+  /** Planta a la vista; '' = toda la bodega. En teléfono se abre en la primera planta. */
+  const [planta, setPlanta] = useState('');
   const [q, setQ] = useState('');
   const [halladas, setHalladas] = useState<Set<number> | null>(null);
   const [sobre, setSobre] = useState<{ u: Ubicacion; x: number; y: number } | null>(null);
@@ -141,10 +148,23 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
   useEffect(() => {
     api.ubicaciones(sucursal.id, false).then(setUbis, (e: Error) => setError(e.message));
     // Sin croquis (o si no se pudo leer) la bodega se arma por zona y rack.
-    api.plano(sucursal.id).then((p) => setPlantas(p.plantas), () => setPlantas([]));
+    api.plano(sucursal.id).then((p) => {
+      setPlantas(p.plantas);
+      const dibujadas = p.plantas.filter((x) => x.elementos.length);
+      if (dibujadas.length > 1 && window.matchMedia('(max-width: 700px)').matches) setPlanta(dibujadas[0].codigo);
+    }, () => setPlantas([]));
   }, [sucursal.id]);
 
-  const modelo = useMemo(() => armar(ubis ?? [], plantas ?? []), [ubis, plantas]);
+  const modelo = useMemo(() => armar(ubis ?? [], plantas ?? [], planta), [ubis, plantas, planta]);
+  // Si lo elegido o lo encontrado está en otra planta, la vista va hacia allá.
+  useEffect(() => {
+    if (!planta) return;
+    const aLaVista = (id: number) => modelo.cajas.some((c) => c.u.id === id);
+    if (sel !== null && !aLaVista(sel)) {
+      const zona = ubis?.find((u) => u.id === sel)?.zona;
+      setPlanta(zona !== planta && plantas?.some((p) => p.codigo === zona && p.elementos.length) ? zona! : '');
+    } else if (halladas?.size && ![...halladas].some(aLaVista)) setPlanta('');
+  }, [sel, halladas, planta, modelo, ubis, plantas]);
   const maxPiezas = useMemo(() => Math.max(1, ...(ubis ?? []).map((u) => u.piezas)), [ubis]);
 
   // Búsqueda: por código de ubicación (aquí mismo) y por producto o SKU (en el servidor).
@@ -216,10 +236,12 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
         ctx.fill();
         ctx.strokeStyle = pal.pisoLinea;
         ctx.stroke();
-        const [tx, ty] = p2((s.x0 + s.x1) / 2, 0, s.z1 + 1.8);
+        const [tx, ty] = p2(s.x0 + (s.x1 - s.x0) * 0.72, 0, s.z1 + 1.4);
         ctx.fillStyle = pal.zona;
         ctx.textAlign = 'center';
-        ctx.fillText(s.texto.toUpperCase(), tx, ty);
+        // Sin salirse del lienzo.
+        const mitad = ctx.measureText(s.texto.toUpperCase()).width / 2 + 6;
+        ctx.fillText(s.texto.toUpperCase(), Math.min(Math.max(tx, mitad), Math.max(mitad, w - mitad)), ty);
       }
       // Huellas del croquis: estantes sin ubicaciones (punteados) y referencias.
       for (const hu of modelo.huellas) {
@@ -307,7 +329,7 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
   }, []);
 
   const tema = useTema();
-  useEffect(pintar, [pintar, ubis, plantas, sel, nivel, halladas, tema]);
+  useEffect(pintar, [pintar, ubis, plantas, planta, sel, nivel, halladas, tema]);
   useEffect(() => {
     const cv = lienzo.current;
     if (!cv) return;
@@ -408,7 +430,9 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
   const piezas = ubis?.reduce((s, u) => s + u.piezas, 0) ?? 0;
 
   if (error) return <Card><p className="err" role="alert">{error}</p></Card>;
-  const conCroquis = !!plantas?.some((p) => p.elementos.length);
+  const dibujadas = (plantas ?? []).filter((p) => p.elementos.length);
+  const conCroquis = dibujadas.length > 0;
+  const elegirPlanta = (c: string) => { setPlanta(c); setNivel(0); cam.current = { ...CAMARA }; };
   if (!ubis || !plantas) return <Card><p className="empty">Cargando la bodega…</p></Card>;
   if (!total && !conCroquis)
     return (
@@ -470,8 +494,16 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
                 <b className="mono">{sobre.u.codigo}</b> {sobre.u.piezas ? `${num(sobre.u.piezas)} piezas` : 'vacía'}
               </div>
             )}
+            {dibujadas.length > 1 && (
+              <div className="seg b3d-niveles" role="group" aria-label="Planta">
+                <button className={planta === '' ? 'on' : ''} aria-pressed={planta === ''} onClick={() => elegirPlanta('')}>Toda</button>
+                {dibujadas.map((p) => (
+                  <button key={p.codigo} className={planta === p.codigo ? 'on' : ''} aria-pressed={planta === p.codigo} title={p.nombre} onClick={() => elegirPlanta(p.codigo)}>{p.codigo}</button>
+                ))}
+              </div>
+            )}
             {modelo.niveles > 1 && (
-              <div className="seg b3d-niveles" role="group" aria-label="Nivel">
+              <div className={`seg b3d-niveles${dibujadas.length > 1 ? ' abajo' : ''}`} role="group" aria-label="Nivel">
                 <button className={nivel === 0 ? 'on' : ''} aria-pressed={nivel === 0} onClick={() => setNivel(0)}>Todos</button>
                 {Array.from({ length: modelo.niveles }, (_, i) => (
                   <button key={i} className={nivel === i + 1 ? 'on' : ''} aria-pressed={nivel === i + 1} onClick={() => setNivel(i + 1)}>N{i + 1}</button>
