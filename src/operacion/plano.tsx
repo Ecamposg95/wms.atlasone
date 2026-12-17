@@ -29,6 +29,16 @@ const natural = (a: string, b: string) => a.localeCompare(b, 'es', { numeric: tr
 const num = (n: number) => n.toLocaleString('es-MX', { maximumFractionDigits: 2 });
 const copia = (p: PlantaPlano[]): PlantaPlano[] => p.map((x) => ({ ...x, elementos: x.elementos.map((y) => ({ ...y })) }));
 
+type Herramienta = 'elegir' | ElementoPlano['tipo'];
+type Caja = Pick<ElementoPlano, 'x' | 'y' | 'w' | 'h'>;
+/** El siguiente código de estante libre en toda la bodega: no se repiten entre plantas. */
+function estanteLibre(b: PlantaPlano[]) {
+  const usados = new Set(b.flatMap((x) => x.elementos.filter((y) => y.tipo === 'estante').map((y) => y.codigo)));
+  let n = 1;
+  while (usados.has(`E${String(n).padStart(2, '0')}`)) n++;
+  return `E${String(n).padStart(2, '0')}`;
+}
+
 interface Resumen { ubicaciones: Ubicacion[]; piezas: number }
 type Sel = { planta: number; elemento: number } | null;
 
@@ -40,6 +50,11 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  /** Con «elegir» se mueven los elementos; con un tipo, se dibuja arrastrando sobre la cuadrícula. */
+  const [herramienta, setHerramienta] = useState<Herramienta>('elegir');
+  const [historia, setHistoria] = useState<PlantaPlano[][]>([]);
+  const [futuro, setFuturo] = useState<PlantaPlano[][]>([]);
+  const marca = useRef({ clave: '', t: 0 });
 
   const cargar = useCallback(() => {
     api.plano(sucursal.id).then((p) => setPlantas(p.plantas), (x: Error) => setError(x.message));
@@ -67,14 +82,62 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
   const anchoMayor = Math.max(30, ...vista.flatMap((p) => p.elementos.map((x) => x.x + x.w)));
   const elegido = sel && vista[sel.planta]?.elementos[sel.elemento] ? { planta: vista[sel.planta], el: vista[sel.planta].elementos[sel.elemento] } : null;
 
-  const cambiar = (fn: (p: PlantaPlano[]) => void) => setBorrador((b) => { if (!b) return b; const c = copia(b); fn(c); return c; });
+  /**
+   * Cambia el borrador y deja el estado anterior para Deshacer. Los cambios
+   * seguidos con la misma clave (teclear un nombre, un arrastre) cuentan como uno.
+   */
+  const cambiar = (fn: (p: PlantaPlano[]) => void, clave = '') => {
+    if (!borrador) return;
+    const ahora = Date.now();
+    const junta = !!clave && clave === marca.current.clave && (clave.startsWith('!') || ahora - marca.current.t < 1200);
+    marca.current = { clave, t: ahora };
+    if (!junta) {
+      setHistoria((h) => [...h.slice(-79), borrador]);
+      setFuturo([]);
+    }
+    const c = copia(borrador);
+    fn(c);
+    setBorrador(c);
+  };
+  const deshacer = () => {
+    if (!borrador || !historia.length) return;
+    marca.current.clave = '';
+    setFuturo((x) => [borrador, ...x]);
+    setBorrador(historia[historia.length - 1]);
+    setHistoria((h) => h.slice(0, -1));
+    setSel(null);
+  };
+  const rehacer = () => {
+    if (!borrador || !futuro.length) return;
+    marca.current.clave = '';
+    setHistoria((h) => [...h, borrador]);
+    setBorrador(futuro[0]);
+    setFuturo((x) => x.slice(1));
+    setSel(null);
+  };
+  const editar = (inicio: PlantaPlano[]) => { setBorrador(inicio); setHistoria([]); setFuturo([]); setHerramienta('elegir'); setSel(null); setAviso(''); };
+  const salir = () => { setBorrador(null); setHistoria([]); setFuturo([]); setSel(null); };
+  // Ctrl+Z y Ctrl+Y mientras se edita (fuera de los campos de texto, que tienen su propio deshacer).
+  const atajos = useRef({ deshacer, rehacer });
+  atajos.current = { deshacer, rehacer };
+  const editandoAhora = borrador !== null;
+  useEffect(() => {
+    if (!editandoAhora) return;
+    const tecla = (ev: KeyboardEvent) => {
+      if (!(ev.ctrlKey || ev.metaKey) || ev.target instanceof HTMLInputElement) return;
+      const k = ev.key.toLowerCase();
+      if (k === 'z' && !ev.shiftKey) { ev.preventDefault(); atajos.current.deshacer(); }
+      else if (k === 'y' || (k === 'z' && ev.shiftKey)) { ev.preventDefault(); atajos.current.rehacer(); }
+    };
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  }, [editandoAhora]);
   const guardar = async (lo: PlantaPlano[], texto: string) => {
     setOcupado(true);
     setError('');
     try {
       setPlantas((await api.guardarPlano(sucursal.id, lo)).plantas);
-      setBorrador(null);
-      setSel(null);
+      salir();
       setAviso(texto);
     } catch (x) {
       setError((x as Error).message);
@@ -82,21 +145,41 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
       setOcupado(false);
     }
   };
-  const agregar = (planta: number, tipo: ElementoPlano['tipo']) =>
+  /** Agrega un elemento: con el rectángulo dibujado o, sin él, debajo de lo que ya hay. */
+  const agregar = (planta: number, tipo: ElementoPlano['tipo'], caja?: Caja) =>
     cambiar((b) => {
       const p = b[planta];
-      let codigo = TIPOS[tipo];
-      if (tipo === 'estante') {
-        // El siguiente número libre en toda la bodega: los estantes no se repiten entre plantas.
-        const usados = new Set(b.flatMap((x) => x.elementos.filter((y) => y.tipo === 'estante').map((y) => y.codigo)));
-        let n = 1;
-        while (usados.has(`E${String(n).padStart(2, '0')}`)) n++;
-        codigo = `E${String(n).padStart(2, '0')}`;
-      }
       const abajo = Math.max(0, ...p.elementos.map((x) => x.y + x.h));
-      p.elementos.push({ tipo, codigo, x: 0, y: Math.min(abajo + 1, 380), w: tipo === 'estante' ? 20 : 10, h: 8 });
+      p.elementos.push({ tipo, codigo: tipo === 'estante' ? estanteLibre(b) : TIPOS[tipo], ...(caja ?? { x: 0, y: Math.min(abajo + 1, 380), w: tipo === 'estante' ? 20 : 10, h: 8 }) });
       setSel({ planta, elemento: p.elementos.length - 1 });
     });
+  const quitar = (planta: number, elemento: number) => { cambiar((b) => { b[planta].elementos.splice(elemento, 1); }); setSel(null); };
+  const duplicar = (planta: number, elemento: number) =>
+    cambiar((b) => {
+      const p = b[planta], o = p.elementos[elemento];
+      // La copia va junto al original, donde quepa.
+      const alLado = o.x + o.w + 1 + o.w <= 400;
+      p.elementos.push({ ...o, codigo: o.tipo === 'estante' ? estanteLibre(b) : o.codigo, x: alLado ? o.x + o.w + 1 : o.x, y: alLado ? o.y : Math.min(o.y + o.h + 1, 400 - o.h) });
+      setSel({ planta, elemento: p.elementos.length - 1 });
+    });
+  const girar = (planta: number, elemento: number) =>
+    cambiar((b) => {
+      const o = b[planta].elementos[elemento];
+      [o.w, o.h] = [o.h, o.w];
+      o.x = Math.min(o.x, 400 - o.w);
+      o.y = Math.min(o.y, 400 - o.h);
+    });
+  /** Un número del panel: entero y dentro del lienzo. */
+  const medida = (planta: number, elemento: number, campo: 'x' | 'y' | 'w' | 'h', texto: string) => {
+    const n = Math.round(Number(texto));
+    if (!Number.isFinite(n)) return;
+    cambiar((b) => {
+      const o = b[planta].elementos[elemento];
+      const min = campo === 'w' || campo === 'h' ? 2 : 0;
+      const max = campo === 'x' ? 400 - o.w : campo === 'y' ? 400 - o.h : campo === 'w' ? 400 - o.x : 400 - o.y;
+      o[campo] = Math.min(max, Math.max(min, n));
+    }, `medida-${campo}`);
+  };
 
   if (!plantas) return error ? <p className="err" role="alert">{error}</p> : <p className="empty">Cargando el plano…</p>;
 
@@ -109,7 +192,7 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
           <button className="btn primary" disabled={ocupado} onClick={() => guardar(CROQUIS_DIEZ, 'Croquis de arranque cargado. Ajusta lo que no coincida con la bodega.')}>
             Usar el croquis de dos plantas (P01: E01–E07, PB: E08–E10)
           </button>
-          <button className="btn" disabled={ocupado} onClick={() => { setBorrador([{ codigo: 'P01', nombre: 'Primer piso', elementos: [] }]); setSel(null); }}>Empezar en blanco</button>
+          <button className="btn" disabled={ocupado} onClick={() => { editar([{ codigo: 'P01', nombre: 'Primer piso', elementos: [] }]); setHerramienta('estante'); }}>Empezar en blanco</button>
         </div>
       </Card>
     );
@@ -121,20 +204,32 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
         right={
           editando ? (
             <div className="form-row">
-              <button className="btn" disabled={ocupado} onClick={() => { setBorrador(null); setSel(null); setError(''); }}>Cancelar</button>
+              <button className="btn" disabled={ocupado || !historia.length} onClick={deshacer} title="Ctrl+Z">Deshacer</button>
+              <button className="btn" disabled={ocupado || !futuro.length} onClick={rehacer} title="Ctrl+Y">Rehacer</button>
+              <button className="btn" disabled={ocupado} onClick={() => { if (!historia.length || window.confirm('¿Salir sin guardar los cambios del croquis?')) { salir(); setError(''); } }}>Cancelar</button>
               <button className="btn primary" disabled={ocupado} onClick={() => borrador && guardar(borrador, 'Croquis guardado.')}>Guardar croquis</button>
             </div>
           ) : (
-            <button className="btn" onClick={() => { setBorrador(copia(plantas)); setSel(null); setAviso(''); }}>Editar croquis</button>
+            <button className="btn" onClick={() => editar(copia(plantas))}>Editar croquis</button>
           )
         }
       >
         {aviso && <p className="ok" role="status">{aviso}</p>}
         {error && <p className="err" role="alert">{error}</p>}
+        {editando && (
+          <div className="seg pl-herramientas" role="group" aria-label="Herramienta">
+            <button className={herramienta === 'elegir' ? 'on' : ''} aria-pressed={herramienta === 'elegir'} onClick={() => setHerramienta('elegir')}>Mover y ajustar</button>
+            {(Object.keys(TIPOS) as ElementoPlano['tipo'][]).map((t) => (
+              <button key={t} className={herramienta === t ? 'on' : ''} aria-pressed={herramienta === t} onClick={() => { setHerramienta(t); setSel(null); }}>Dibujar {TIPOS[t].toLowerCase()}</button>
+            ))}
+          </div>
+        )}
         <p className="muted note">
-          {editando
-            ? 'Arrastra un elemento para moverlo y su esquina inferior derecha para cambiarle el tamaño. Es un croquis sin escala.'
-            : 'Croquis sin escala. Toca un estante para ver sus niveles y lo que guarda.'}
+          {!editando
+            ? 'Croquis sin escala. Toca un estante para ver sus niveles y lo que guarda.'
+            : herramienta === 'elegir'
+              ? 'Arrastra un elemento para moverlo y su esquina inferior derecha para cambiarle el tamaño; con las flechas se mueve y con Mayús + flechas cambia de tamaño. Es un croquis sin escala.'
+              : `Arrastra sobre la cuadrícula de una planta para dibujar ${herramienta === 'estante' ? 'un estante' : herramienta === 'referencia' ? 'una referencia' : `${herramienta === 'escalera' ? 'una' : 'un'} ${herramienta}`}. Puedes dibujar varios seguidos.`}
         </p>
         {!editando && (
           <div className="pl-leyenda" aria-hidden="true">
@@ -154,15 +249,14 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
             right={editando ? (
               <div className="form-row">
                 <button className="btn" onClick={() => agregar(i, 'estante')}>+ Estante</button>
-                <button className="btn" onClick={() => agregar(i, 'escalera')}>+ Escalera</button>
-                <button className="btn" onClick={() => agregar(i, 'escritorio')}>+ Escritorio</button>
+                {p.elementos.length > 0 && <button className="btn" onClick={() => window.confirm(`¿Vaciar la planta ${p.codigo} para redibujarla? Se quitan sus ${p.elementos.length} elementos del croquis; las ubicaciones no se tocan.`) && (setSel(null), cambiar((b) => { b[i].elementos = []; }))}>Vaciar planta</button>}
               </div>
             ) : undefined}
           >
             {editando && (
               <div className="form-row pl-planta-ed">
-                <label className="field corto"><span>Código de planta</span><input value={p.codigo} maxLength={10} onChange={(ev) => cambiar((b) => { b[i].codigo = ev.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); })} /></label>
-                <label className="field"><span>Nombre</span><input value={p.nombre} maxLength={40} onChange={(ev) => cambiar((b) => { b[i].nombre = ev.target.value; })} /></label>
+                <label className="field corto"><span>Código de planta</span><input value={p.codigo} maxLength={10} onChange={(ev) => cambiar((b) => { b[i].codigo = ev.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); }, `planta-codigo-${i}`)} /></label>
+                <label className="field"><span>Nombre</span><input value={p.nombre} maxLength={40} onChange={(ev) => cambiar((b) => { b[i].nombre = ev.target.value; }, `planta-nombre-${i}`)} /></label>
                 {vista.length > 1 && <button className="btn" onClick={() => window.confirm(`¿Quitar la planta ${p.codigo} del croquis? Sus ubicaciones no se tocan.`) && (setSel(null), cambiar((b) => { b.splice(i, 1); }))}>Quitar planta</button>}
               </div>
             )}
@@ -174,9 +268,13 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
               tope={tope}
               anchoMayor={anchoMayor}
               onElegir={(j) => setSel(j === null ? null : { planta: i, elemento: j })}
-              onMover={(j, cambio) => cambiar((b) => { Object.assign(b[i].elementos[j], cambio); })}
+              herramienta={herramienta}
+              onMover={(j, cambio, clave) => cambiar((b) => { Object.assign(b[i].elementos[j], cambio); }, clave)}
+              onInicio={() => { marca.current.clave = ''; }}
+              onCrear={(caja) => herramienta !== 'elegir' && agregar(i, herramienta, caja)}
+              onQuitar={(j) => quitar(i, j)}
             />
-            {!p.elementos.length && <p className="empty">Sin elementos. Agrega un estante.</p>}
+            {!p.elementos.length && <p className="empty">{editando ? 'Planta vacía. Elige «Dibujar estante» y arrastra sobre la cuadrícula.' : 'Sin elementos.'}</p>}
           </Card>
         ))}
       </div>
@@ -193,7 +291,7 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
               <input
                 value={elegido.el.codigo}
                 maxLength={elegido.el.tipo === 'estante' ? 10 : 24}
-                onChange={(ev) => cambiar((b) => { const x = b[sel.planta].elementos[sel.elemento]; x.codigo = x.tipo === 'estante' ? ev.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : ev.target.value; })}
+                onChange={(ev) => cambiar((b) => { const x = b[sel.planta].elementos[sel.elemento]; x.codigo = x.tipo === 'estante' ? ev.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') : ev.target.value; }, 'codigo')}
               />
             </label>
             <label className="field"><span>Tipo</span>
@@ -201,7 +299,16 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
                 {Object.entries(TIPOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </label>
-            <button className="btn" onClick={() => { cambiar((b) => { b[sel.planta].elementos.splice(sel.elemento, 1); }); setSel(null); }}>Quitar del croquis</button>
+          </div>
+          <div className="form-row pl-medidas">
+            {([['x', 'Izquierda'], ['y', 'Arriba'], ['w', 'Ancho'], ['h', 'Fondo']] as const).map(([c, t]) => (
+              <label className="field" key={c}><span>{t}</span>
+                <input type="number" inputMode="numeric" min={c === 'w' || c === 'h' ? 2 : 0} max={400} value={elegido.el[c]} onChange={(ev) => medida(sel.planta, sel.elemento, c, ev.target.value)} />
+              </label>
+            ))}
+            <button className="btn" onClick={() => girar(sel.planta, sel.elemento)}>Girar</button>
+            <button className="btn" onClick={() => duplicar(sel.planta, sel.elemento)}>Duplicar</button>
+            <button className="btn" onClick={() => quitar(sel.planta, sel.elemento)}>Quitar del croquis</button>
           </div>
           {elegido.el.tipo === 'estante' && <p className="muted note">Sus ubicaciones son las de la planta {elegido.planta.codigo} con estante {elegido.el.codigo || '…'}, por ejemplo <span className="mono">{elegido.planta.codigo}-{elegido.el.codigo || 'E01'}-N01-P01</span>. Quitarlo del croquis no borra ubicaciones.</p>}
         </Card>
@@ -214,18 +321,27 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
 }
 
 /** Una planta dibujada. En edición, los elementos se arrastran sobre una cuadrícula. */
-function Dibujo({ planta, editando, sel, resumen, tope, anchoMayor, onElegir, onMover }: {
+function Dibujo({ planta, editando, sel, resumen, tope, anchoMayor, herramienta, onElegir, onMover, onInicio, onCrear, onQuitar }: {
+  herramienta: Herramienta;
+  /** Empieza un arrastre: lo que siga cuenta como un solo cambio. */
+  onInicio: () => void;
+  onCrear: (caja: Caja) => void;
+  onQuitar: (j: number) => void;
   planta: PlantaPlano; editando: boolean; sel: number | null; tope: number;
   /** Ancho de la planta más ancha: todas se dibujan a la misma escala. */
   anchoMayor: number;
   resumen: (el: ElementoPlano) => Resumen | undefined;
   onElegir: (j: number | null) => void;
-  onMover: (j: number, cambio: Partial<ElementoPlano>) => void;
+  onMover: (j: number, cambio: Partial<ElementoPlano>, clave: string) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const arrastre = useRef<{ j: number; modo: 'mover' | 'medir'; dx: number; dy: number } | null>(null);
-  const ancho = Math.max(30, ...planta.elementos.map((x) => x.x + x.w)) + (editando ? 12 : 0);
-  const alto = Math.max(20, ...planta.elementos.map((x) => x.y + x.h)) + (editando ? 8 : 0);
+  /** El rectángulo que se está dibujando. */
+  const [trazo, setTrazo] = useState<(Caja & { x0: number; y0: number }) | null>(null);
+  const dibujando = editando && herramienta !== 'elegir';
+  // Al editar siempre queda cuadrícula libre a la derecha y abajo para seguir dibujando.
+  const ancho = editando ? Math.min(400, Math.max(72, ...planta.elementos.map((x) => x.x + x.w + 14))) : Math.max(30, ...planta.elementos.map((x) => x.x + x.w));
+  const alto = editando ? Math.min(400, Math.max(50, ...planta.elementos.map((x) => x.y + x.h + 10))) : Math.max(20, ...planta.elementos.map((x) => x.y + x.h));
 
   const punto = (ev: PE) => {
     const m = svg.current!.getScreenCTM()!.inverse();
@@ -233,35 +349,55 @@ function Dibujo({ planta, editando, sel, resumen, tope, anchoMayor, onElegir, on
     return { x: p.x, y: p.y };
   };
   const tomar = (ev: PE, j: number, modo: 'mover' | 'medir') => {
+    if (dibujando) return; // el trazo empieza en el lienzo, aunque sea encima de otro elemento
     onElegir(j);
     if (!editando) return;
     ev.stopPropagation();
+    onInicio();
     const p = punto(ev), el = planta.elementos[j];
     arrastre.current = { j, modo, dx: p.x - el.x, dy: p.y - el.y };
-    svg.current!.setPointerCapture(ev.pointerId);
+    try { svg.current!.setPointerCapture(ev.pointerId); } catch { /* el puntero ya se soltó */ }
   };
   const mover = (ev: PE) => {
+    const lim = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(n)));
+    if (trazo) {
+      const p = punto(ev), x1 = lim(p.x, 0, 400), y1 = lim(p.y, 0, 400);
+      setTrazo({ x0: trazo.x0, y0: trazo.y0, x: Math.min(trazo.x0, x1), y: Math.min(trazo.y0, y1), w: Math.abs(x1 - trazo.x0), h: Math.abs(y1 - trazo.y0) });
+      return;
+    }
     const a = arrastre.current;
     if (!a) return;
     const p = punto(ev), el = planta.elementos[a.j];
-    const lim = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(n)));
-    if (a.modo === 'mover') onMover(a.j, { x: lim(p.x - a.dx, 0, 400 - el.w), y: lim(p.y - a.dy, 0, 400 - el.h) });
-    else onMover(a.j, { w: lim(p.x - el.x, 3, 400 - el.x), h: lim(p.y - el.y, 3, 400 - el.y) });
+    if (a.modo === 'mover') onMover(a.j, { x: lim(p.x - a.dx, 0, 400 - el.w), y: lim(p.y - a.dy, 0, 400 - el.h) }, '!arrastre');
+    else onMover(a.j, { w: lim(p.x - el.x, 2, 400 - el.x), h: lim(p.y - el.y, 2, 400 - el.y) }, '!arrastre');
   };
-  const soltar = () => { arrastre.current = null; };
+  const soltar = (ev: PE) => {
+    arrastre.current = null;
+    if (!trazo) return;
+    setTrazo(null);
+    if (ev.type === 'pointerup' && trazo.w >= 2 && trazo.h >= 2) onCrear({ x: trazo.x, y: trazo.y, w: trazo.w, h: trazo.h });
+  };
+  const empezar = (ev: PE) => {
+    if (!editando) return;
+    onElegir(null);
+    if (!dibujando) return;
+    const p = punto(ev), x0 = Math.min(400, Math.max(0, Math.round(p.x))), y0 = Math.min(400, Math.max(0, Math.round(p.y)));
+    setTrazo({ x0, y0, x: x0, y: y0, w: 0, h: 0 });
+    try { svg.current!.setPointerCapture(ev.pointerId); } catch { /* el puntero ya se soltó */ }
+  };
 
   return (
     <svg
       ref={svg}
-      className={`pl-dibujo${editando ? ' ed' : ''}`}
+      className={`pl-dibujo${editando ? ' ed' : ''}${dibujando ? ' trazar' : ''}`}
       viewBox={`${-MARGEN} ${-MARGEN} ${ancho + 2 * MARGEN} ${alto + 2 * MARGEN}`}
-      style={{ width: `${Math.min(100, ((ancho + 2 * MARGEN) / (anchoMayor + 2 * MARGEN + (editando ? 12 : 0))) * 100)}%` }}
+      style={{ width: editando ? '100%' : `${Math.min(100, ((ancho + 2 * MARGEN) / (anchoMayor + 2 * MARGEN)) * 100)}%` }}
       role="group"
       aria-label={`Croquis de ${planta.nombre}`}
       onPointerMove={mover}
       onPointerUp={soltar}
       onPointerCancel={soltar}
-      onPointerDown={() => editando && onElegir(null)}
+      onPointerDown={empezar}
     >
       <defs>
         <pattern id="pl-rayas" width="1.6" height="1.6" patternUnits="userSpaceOnUse"><path d="M0 0.8h1.6" className="pl-raya" /></pattern>
@@ -291,7 +427,9 @@ function Dibujo({ planta, editando, sel, resumen, tope, anchoMayor, onElegir, on
               if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onElegir(sel === j ? null : j); }
               if (!editando) return;
               const paso = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
-              if (paso) { ev.preventDefault(); onMover(j, { x: Math.max(0, el.x + paso[0]), y: Math.max(0, el.y + paso[1]) }); }
+              if (paso && ev.shiftKey) { ev.preventDefault(); onMover(j, { w: Math.min(400 - el.x, Math.max(2, el.w + paso[0])), h: Math.min(400 - el.y, Math.max(2, el.h + paso[1])) }, 'teclas-medir'); }
+              else if (paso) { ev.preventDefault(); onMover(j, { x: Math.min(400 - el.w, Math.max(0, el.x + paso[0])), y: Math.min(400 - el.h, Math.max(0, el.y + paso[1])) }, 'teclas-mover'); }
+              else if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); onQuitar(j); }
             }}
           >
             <rect x={el.x} y={el.y} width={el.w} height={el.h} rx={0.8} />
@@ -304,6 +442,7 @@ function Dibujo({ planta, editando, sel, resumen, tope, anchoMayor, onElegir, on
           </g>
         );
       })}
+      {trazo && trazo.w > 0 && trazo.h > 0 && <rect className="pl-trazo" x={trazo.x} y={trazo.y} width={trazo.w} height={trazo.h} rx={0.8} />}
     </svg>
   );
 }
