@@ -516,3 +516,9 @@ table.pl-frente td { padding: 0; border: 0; }
 .pl-lista li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--dax-rule); }
 .pl-lista b { font-weight: 500; font-family: var(--dax-mono); }
 .b3d-niveles.abajo { top: 58px; }
+.pl-herramientas { flex-wrap: wrap; margin-bottom: 8px; max-width: 100%; }
+.pl-dibujo.trazar, .pl-dibujo.trazar .pl-el { cursor: crosshair; }
+.pl-trazo { fill: var(--dax-ember-wash); stroke: var(--dax-ember); stroke-width: 0.3; stroke-dasharray: 1 0.6; pointer-events: none; }
+.pl-medidas { margin-top: 10px; align-items: end; }
+.pl-medidas .field { flex: 0 1 96px; }
+.pl-herramientas { width: fit-content; border-radius: 20px; }
