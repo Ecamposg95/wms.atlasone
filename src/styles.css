@@ -515,3 +515,4 @@ table.pl-frente td { padding: 0; border: 0; }
 .pl-lista { list-style: none; margin: 0; padding: 0; }
 .pl-lista li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--dax-rule); }
 .pl-lista b { font-weight: 500; font-family: var(--dax-mono); }
+.b3d-niveles.abajo { top: 58px; }
