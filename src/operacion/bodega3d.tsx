@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BotonCamara } from './camara';
 import { useTema } from './tema';
-import { api, type Existencia, type Sucursal, type Ubicacion } from '../api/wms';
+import { api, type Existencia, type PlantaPlano, type Sucursal, type Ubicacion } from '../api/wms';
 import { Card, Icon } from '../components/ui';
 
 /**
- * Bodega en 3D: cada ubicación es una caja, acomodada por zona, rack, nivel y
- * posición. El color dice cuántas piezas tiene. Se dibuja en un canvas 2D con
+ * Bodega en 3D: cada ubicación es una caja y el color dice cuántas piezas tiene.
+ * Si la bodega tiene croquis (pantalla Plano), cada estante se levanta en su
+ * lugar, planta por planta; lo que no está en el croquis se acomoda por zona,
+ * rack, nivel y posición. Se dibuja en un canvas 2D con
  * proyección propia (sin WebGL ni librerías) para que corra en cualquier
  * computadora o teléfono de la bodega.
  */
@@ -18,48 +20,92 @@ const HOLGURA = 0.05;
 const num = (n: number) => n.toLocaleString('es-MX', { maximumFractionDigits: 2 });
 const natural = (a: string, b: string) => a.localeCompare(b, 'es', { numeric: true });
 
-interface Caja { u: Ubicacion; x: number; y: number; z: number; h: number; nivel: number }
-interface Piso { zona: string; x0: number; x1: number; z0: number; z1: number }
-interface Rotulo { texto: string; x: number; z: number }
+/** Croquis → mundo: una unidad del croquis y el alto de un nivel de estante. */
+const K = 0.3;
+const ALTO_ESTANTE = 1.1;
+
+interface Caja { u: Ubicacion; x: number; y: number; z: number; dx: number; dz: number; h: number; nivel: number }
+interface Piso { texto: string; x0: number; x1: number; z0: number; z1: number }
+interface Rotulo { texto: string; x: number; y: number; z: number; encima: boolean }
+/** Lo que el croquis dibuja en el piso: estantes sin ubicaciones y referencias. */
+interface Huella { tipo: 'sin' | 'escalera' | 'escritorio' | 'referencia'; texto: string; x0: number; x1: number; z0: number; z1: number }
 type Punto = [number, number];
 
-/** Acomoda las ubicaciones en el espacio: zonas a lo ancho, racks hacia el fondo, niveles hacia arriba. */
-function armar(ubis: Ubicacion[]) {
+/**
+ * Acomoda las ubicaciones en el espacio. Primero las plantas del croquis, una
+ * junto a otra, con cada estante en su lugar; después, lo que el croquis no
+ * tiene: zonas a lo ancho, racks hacia el fondo, niveles hacia arriba.
+ */
+function armar(ubis: Ubicacion[], plantas: PlantaPlano[]) {
   const cajas: Caja[] = [];
   const pisos: Piso[] = [];
   const rotulos: Rotulo[] = [];
+  const huellas: Huella[] = [];
+  const puestas = new Set<number>();
   let x0 = 0;
   let niveles = 0;
-  for (const zona of [...new Set(ubis.map((u) => u.zona))].sort(natural)) {
-    const deZona = ubis.filter((u) => u.zona === zona);
+  let alto = 1;
+  for (const p of plantas) {
+    if (!p.elementos.length) continue;
+    const minX = Math.min(...p.elementos.map((e) => e.x)), maxX = Math.max(...p.elementos.map((e) => e.x + e.w));
+    const minY = Math.min(...p.elementos.map((e) => e.y)), maxY = Math.max(...p.elementos.map((e) => e.y + e.h));
+    for (const el of p.elementos) {
+      const ex = x0 + (el.x - minX) * K, ez = (el.y - minY) * K, ew = el.w * K, ed = el.h * K;
+      const suyas = el.tipo === 'estante' ? ubis.filter((u) => u.zona === p.codigo && u.rack === el.codigo && u.nivel && u.posicion) : [];
+      if (!suyas.length) {
+        huellas.push({ tipo: el.tipo === 'estante' ? 'sin' : el.tipo, texto: el.codigo, x0: ex, x1: ex + ew, z0: ez, z1: ez + ed });
+        continue;
+      }
+      const nivs = [...new Set(suyas.map((u) => u.nivel!))].sort(natural);
+      const poss = [...new Set(suyas.map((u) => u.posicion!))].sort(natural);
+      niveles = Math.max(niveles, nivs.length);
+      alto = Math.max(alto, nivs.length * ALTO_ESTANTE);
+      // Las posiciones se reparten a lo largo del estante.
+      const aLoAncho = el.w >= el.h;
+      const paso = (aLoAncho ? ew : ed) / poss.length;
+      for (const u of suyas) {
+        const i = poss.indexOf(u.posicion!), n = nivs.indexOf(u.nivel!);
+        cajas.push({ u, x: aLoAncho ? ex + i * paso : ex, z: aLoAncho ? ez : ez + i * paso, dx: aLoAncho ? paso : ew, dz: aLoAncho ? ed : paso, y: n * ALTO_ESTANTE, h: ALTO_ESTANTE, nivel: n + 1 });
+        puestas.add(u.id);
+      }
+      rotulos.push({ texto: el.codigo, x: ex + ew / 2, y: nivs.length * ALTO_ESTANTE + 0.3, z: ez + ed / 2, encima: true });
+    }
+    const ancho = (maxX - minX) * K, fondo = (maxY - minY) * K;
+    pisos.push({ texto: `${p.codigo} · ${p.nombre}`, x0: x0 - 1, x1: x0 + ancho + 1, z0: -1, z1: fondo + 1 });
+    x0 += ancho + 4.5;
+  }
+  const resto = ubis.filter((u) => !puestas.has(u.id));
+  for (const zona of [...new Set(resto.map((u) => u.zona))].sort(natural)) {
+    const deZona = resto.filter((u) => u.zona === zona);
     const enRack = deZona.filter((u) => u.rack && u.nivel && u.posicion);
     const sueltas = deZona.filter((u) => !(u.rack && u.nivel && u.posicion));
     const racks = [...new Set(enRack.map((u) => u.rack!))].sort(natural);
     const posiciones = [...new Set(enRack.map((u) => u.posicion!))].sort(natural);
     const nivs = [...new Set(enRack.map((u) => u.nivel!))].sort(natural);
     niveles = Math.max(niveles, nivs.length);
+    alto = Math.max(alto, nivs.length * ALTO);
     const ancho = Math.max(posiciones.length, Math.min(sueltas.length, 6), 2);
     // El rack 01 queda al frente.
     const zRack = (i: number) => (racks.length - 1 - i) * PASO;
     for (const u of enRack)
-      cajas.push({ u, x: x0 + posiciones.indexOf(u.posicion!), y: nivs.indexOf(u.nivel!) * ALTO, z: zRack(racks.indexOf(u.rack!)), h: ALTO, nivel: nivs.indexOf(u.nivel!) + 1 });
-    racks.forEach((r, i) => rotulos.push({ texto: `Rack ${r}`, x: x0 - 0.35, z: zRack(i) + FONDO / 2 }));
+      cajas.push({ u, x: x0 + posiciones.indexOf(u.posicion!), y: nivs.indexOf(u.nivel!) * ALTO, z: zRack(racks.indexOf(u.rack!)), dx: 1, dz: FONDO, h: ALTO, nivel: nivs.indexOf(u.nivel!) + 1 });
+    racks.forEach((r, i) => rotulos.push({ texto: `Rack ${r}`, x: x0 - 0.35, y: 0, z: zRack(i) + FONDO / 2, encima: false }));
     // Piso, recepción y demás sin rack: losas al frente.
     const zFrente = Math.max(racks.length, 0) * PASO;
-    sueltas.forEach((u, i) => cajas.push({ u, x: x0 + (i % ancho), y: 0, z: zFrente + Math.floor(i / ancho) * 1.3, h: 0.28, nivel: 0 }));
+    sueltas.forEach((u, i) => cajas.push({ u, x: x0 + (i % ancho), y: 0, z: zFrente + Math.floor(i / ancho) * 1.3, dx: 1, dz: FONDO, h: 0.28, nivel: 0 }));
     const filas = Math.ceil(sueltas.length / ancho);
     const z1 = filas ? zFrente + (filas - 1) * 1.3 + FONDO : (racks.length - 1) * PASO + FONDO;
-    pisos.push({ zona, x0: x0 - 0.6, x1: x0 + ancho + 0.6, z0: -0.6, z1: z1 + 0.6 });
+    pisos.push({ texto: `ZONA ${zona}`, x0: x0 - 0.6, x1: x0 + ancho + 0.6, z0: -0.6, z1: z1 + 0.6 });
     x0 += ancho + 3;
   }
-  let max = { x: 1, y: 1, z: 1 }, min = { x: 0, z: 0 };
+  let max = { x: 1, z: 1 }, min = { x: 0, z: 0 };
   for (const p of pisos) {
-    max = { x: Math.max(max.x, p.x1), y: Math.max(max.y, niveles * ALTO), z: Math.max(max.z, p.z1) };
+    max = { x: Math.max(max.x, p.x1), z: Math.max(max.z, p.z1) };
     min = { x: Math.min(min.x, p.x0), z: Math.min(min.z, p.z0) };
   }
-  const centro = { x: (min.x + max.x) / 2, y: max.y / 2, z: (min.z + max.z) / 2 };
-  const radio = Math.hypot(max.x - min.x, max.y, max.z - min.z) / 2;
-  return { cajas, pisos, rotulos, niveles, centro, radio };
+  const centro = { x: (min.x + max.x) / 2, y: alto / 2, z: (min.z + max.z) / 2 };
+  const radio = Math.hypot(max.x - min.x, alto, max.z - min.z) / 2;
+  return { cajas, pisos, rotulos, huellas, niveles, centro, radio };
 }
 
 type Rgb = [number, number, number];
@@ -67,8 +113,8 @@ const mezcla = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[
 const css = (c: Rgb, sombra = 1, alfa = 1) => `rgba(${c.map((v) => Math.min(255, Math.round(v * sombra))).join(',')},${alfa})`;
 /** Colores del lienzo por tema (el canvas no lee variables de CSS). Más piezas = más contraste con el fondo. */
 const PALETAS = {
-  claro: { poco: [214, 218, 242] as Rgb, mucho: [46, 43, 95] as Rgb, ember: [242, 98, 42] as Rgb, vacio: [244, 244, 249] as Rgb, piso: '#f8f8fb', pisoLinea: '#c9cbd9', zona: '#55546b', rotulo: '#62617a', elegida: '#17162b', hallada: '#b53a09', vaciaLinea: 'rgba(23,22,43,.5)', borde: 0.55 },
-  oscuro: { poco: [58, 56, 112] as Rgb, mucho: [154, 166, 224] as Rgb, ember: [255, 106, 31] as Rgb, vacio: [36, 35, 43] as Rgb, piso: '#161514', pisoLinea: '#34322f', zona: '#a8a29a', rotulo: '#8a837b', elegida: '#f5f2ee', hallada: '#ffd3a8', vaciaLinea: 'rgba(245,242,238,.45)', borde: 1.35 },
+  claro: { poco: [214, 218, 242] as Rgb, mucho: [46, 43, 95] as Rgb, ember: [242, 98, 42] as Rgb, vacio: [244, 244, 249] as Rgb, piso: '#f8f8fb', pisoLinea: '#c9cbd9', zona: '#55546b', rotulo: '#62617a', elegida: '#17162b', hallada: '#b53a09', vaciaLinea: 'rgba(23,22,43,.5)', borde: 0.55, escritorio: 'rgba(242,98,42,.14)', escritorioLinea: 'rgba(181,58,9,.5)', referencia: 'rgba(23,22,43,.05)' },
+  oscuro: { poco: [58, 56, 112] as Rgb, mucho: [154, 166, 224] as Rgb, ember: [255, 106, 31] as Rgb, vacio: [36, 35, 43] as Rgb, piso: '#161514', pisoLinea: '#34322f', zona: '#a8a29a', rotulo: '#8a837b', elegida: '#f5f2ee', hallada: '#ffd3a8', vaciaLinea: 'rgba(245,242,238,.45)', borde: 1.35, escritorio: 'rgba(255,106,31,.16)', escritorioLinea: 'rgba(255,161,74,.55)', referencia: 'rgba(245,242,238,.05)' },
 };
 
 function dentro(p: Punto, poli: Punto[]) {
@@ -84,6 +130,7 @@ const CAMARA = { yaw: 0.62, pitch: 0.5, zoom: 1, px: 0, py: 0 };
 
 export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
   const [ubis, setUbis] = useState<Ubicacion[] | null>(null);
+  const [plantas, setPlantas] = useState<PlantaPlano[] | null>(null);
   const [error, setError] = useState('');
   const [sel, setSel] = useState<number | null>(null);
   const [nivel, setNivel] = useState(0);
@@ -93,9 +140,11 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
 
   useEffect(() => {
     api.ubicaciones(sucursal.id, false).then(setUbis, (e: Error) => setError(e.message));
+    // Sin croquis (o si no se pudo leer) la bodega se arma por zona y rack.
+    api.plano(sucursal.id).then((p) => setPlantas(p.plantas), () => setPlantas([]));
   }, [sucursal.id]);
 
-  const modelo = useMemo(() => armar(ubis ?? []), [ubis]);
+  const modelo = useMemo(() => armar(ubis ?? [], plantas ?? []), [ubis, plantas]);
   const maxPiezas = useMemo(() => Math.max(1, ...(ubis ?? []).map((u) => u.piezas)), [ubis]);
 
   // Búsqueda: por código de ubicación (aquí mismo) y por producto o SKU (en el servidor).
@@ -167,14 +216,41 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
         ctx.fill();
         ctx.strokeStyle = pal.pisoLinea;
         ctx.stroke();
-        const [tx, ty] = p2((s.x0 + s.x1) / 2, 0, s.z1 + 0.9);
+        const [tx, ty] = p2((s.x0 + s.x1) / 2, 0, s.z1 + 1.8);
         ctx.fillStyle = pal.zona;
         ctx.textAlign = 'center';
-        ctx.fillText(`ZONA ${s.zona}`, tx, ty);
+        ctx.fillText(s.texto.toUpperCase(), tx, ty);
+      }
+      // Huellas del croquis: estantes sin ubicaciones (punteados) y referencias.
+      for (const hu of modelo.huellas) {
+        poli([p2(hu.x0, 0, hu.z0), p2(hu.x1, 0, hu.z0), p2(hu.x1, 0, hu.z1), p2(hu.x0, 0, hu.z1)]);
+        ctx.setLineDash(hu.tipo === 'sin' ? [4, 3] : []);
+        ctx.fillStyle = hu.tipo === 'escritorio' ? pal.escritorio : pal.referencia;
+        ctx.fill();
+        ctx.strokeStyle = hu.tipo === 'escritorio' ? pal.escritorioLinea : pal.vaciaLinea;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (hu.tipo === 'escalera') {
+          // Peldaños a lo largo.
+          const aLoAncho = hu.x1 - hu.x0 >= hu.z1 - hu.z0, n = Math.max(3, Math.round((aLoAncho ? hu.x1 - hu.x0 : hu.z1 - hu.z0) / 0.55));
+          ctx.globalAlpha = 0.5;
+          for (let i = 1; i < n; i++) {
+            const t = i / n;
+            const a = aLoAncho ? p2(hu.x0 + (hu.x1 - hu.x0) * t, 0, hu.z0) : p2(hu.x0, 0, hu.z0 + (hu.z1 - hu.z0) * t);
+            const b = aLoAncho ? p2(hu.x0 + (hu.x1 - hu.x0) * t, 0, hu.z1) : p2(hu.x1, 0, hu.z0 + (hu.z1 - hu.z0) * t);
+            ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+        }
+        const [tx, ty] = p2((hu.x0 + hu.x1) / 2, 0, (hu.z0 + hu.z1) / 2);
+        ctx.fillStyle = hu.tipo === 'sin' ? pal.zona : pal.rotulo;
+        ctx.textAlign = 'center';
+        ctx.fillText(hu.tipo === 'sin' ? hu.texto : hu.texto.toUpperCase(), tx, ty + 4);
       }
       ctx.fillStyle = pal.rotulo;
       // El rótulo del rack va del lado desde el que se mira.
       for (const r of modelo.rotulos) {
+        if (r.encima) continue;
         const [tx, ty] = p2(r.x, 0, r.z);
         ctx.textAlign = 'right';
         ctx.fillText(r.texto.toUpperCase(), tx - 4, ty + 4);
@@ -183,11 +259,11 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
       // Cajas, de la más lejana a la más cercana.
       const visibles = modelo.cajas
         .filter((c) => !nivel || c.nivel === 0 || c.nivel === nivel)
-        .map((c) => ({ c, prof: P(c.x + 0.5, c.y + c.h / 2, c.z + FONDO / 2)[2] }))
+        .map((c) => ({ c, prof: P(c.x + c.dx / 2, c.y + c.h / 2, c.z + c.dz / 2)[2] }))
         .sort((a, b) => a.prof - b.prof);
       const lista: { c: Caja; caras: Punto[][] }[] = [];
       for (const { c } of visibles) {
-        const x0 = c.x + HOLGURA, x1 = c.x + 1 - HOLGURA, y0 = c.y, y1 = c.y + c.h - HOLGURA, z0 = c.z + HOLGURA, z1 = c.z + FONDO - HOLGURA;
+        const x0 = c.x + HOLGURA, x1 = c.x + c.dx - HOLGURA, y0 = c.y, y1 = c.y + c.h - HOLGURA, z0 = c.z + HOLGURA, z1 = c.z + c.dz - HOLGURA;
         const xc = sY < 0 ? x1 : x0; // cara lateral que da a la cámara
         const zc = cY > 0 ? z1 : z0;
         const caras: Punto[][] = [
@@ -213,12 +289,25 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
       }
       ctx.globalAlpha = 1;
       ctx.setLineDash([]);
+      // El código de cada estante, encima de él y siempre legible.
+      ctx.font = "500 12px 'JetBrains Mono', ui-monospace, monospace";
+      ctx.textAlign = 'center';
+      ctx.lineJoin = 'round';
+      for (const r of modelo.rotulos) {
+        if (!r.encima) continue;
+        const [tx, ty] = p2(r.x, nivel ? nivel * ALTO_ESTANTE + 0.3 : r.y, r.z);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = pal.piso;
+        ctx.strokeText(r.texto, tx, ty);
+        ctx.fillStyle = pal.elegida;
+        ctx.fillText(r.texto, tx, ty);
+      }
       pintadas.current = lista;
     });
   }, []);
 
   const tema = useTema();
-  useEffect(pintar, [pintar, ubis, sel, nivel, halladas, tema]);
+  useEffect(pintar, [pintar, ubis, plantas, sel, nivel, halladas, tema]);
   useEffect(() => {
     const cv = lienzo.current;
     if (!cv) return;
@@ -233,7 +322,7 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
     document.fonts?.ready.then(pintar);
     return () => { ro.disconnect(); cv.removeEventListener('wheel', rueda); cancelAnimationFrame(cuadro.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pintar, ubis === null]);
+  }, [pintar, ubis === null || plantas === null]);
 
   const acercar = (f: number) => {
     cam.current.zoom = Math.min(10, Math.max(0.4, cam.current.zoom * f));
@@ -319,11 +408,12 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
   const piezas = ubis?.reduce((s, u) => s + u.piezas, 0) ?? 0;
 
   if (error) return <Card><p className="err" role="alert">{error}</p></Card>;
-  if (!ubis) return <Card><p className="empty">Cargando la bodega…</p></Card>;
-  if (!total)
+  const conCroquis = !!plantas?.some((p) => p.elementos.length);
+  if (!ubis || !plantas) return <Card><p className="empty">Cargando la bodega…</p></Card>;
+  if (!total && !conCroquis)
     return (
       <Card>
-        <p className="empty">Esta sucursal todavía no tiene ubicaciones. Créalas en <a className="enlace" href="#/ubicaciones">Ubicaciones</a> y aquí verás la bodega armada.</p>
+        <p className="empty">Esta sucursal todavía no tiene ubicaciones. Dibuja el croquis en <a className="enlace" href="#/plano">Plano</a> y créalas en <a className="enlace" href="#/ubicaciones">Ubicaciones</a>; aquí verás la bodega armada.</p>
       </Card>
     );
 
@@ -331,7 +421,7 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
     <>
       <div className="kpis">
         <div className="kpi"><span>Ubicaciones</span><b>{num(total)}</b></div>
-        <div className="kpi"><span>Ocupadas</span><b className="indigo">{num(ocupadas)}<small>{Math.round((ocupadas / total) * 100)}%</small></b></div>
+        <div className="kpi"><span>Ocupadas</span><b className="indigo">{num(ocupadas)}<small>{total ? Math.round((ocupadas / total) * 100) : 0}%</small></b></div>
         <div className="kpi"><span>Piezas acomodadas</span><b>{num(piezas)}</b></div>
       </div>
       <Card
@@ -362,6 +452,11 @@ export default function Bodega3D({ sucursal }: { sucursal: Sucursal }) {
               : `Nada acomodado coincide con «${q.trim()}».`}
           </p>
         )}
+        <p className="muted note">
+          {conCroquis
+            ? <>Armada sobre el croquis del <a className="enlace" href="#/plano">Plano</a>: cada estante en su lugar. Los punteados todavía no tienen ubicaciones.</>
+            : <>Sin croquis, los racks se acomodan en fila. Dibuja el <a className="enlace" href="#/plano">Plano</a> para ver cada estante en su lugar.</>}
+        </p>
         <div className="b3d">
           <div className="b3d-lienzo">
             <canvas
