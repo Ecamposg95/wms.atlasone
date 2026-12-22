@@ -511,7 +511,9 @@ table.pl-frente td { padding: 0; border: 0; }
 .pl-celda.on { outline: 2px solid var(--dax-ember); outline-offset: 1px; }
 .pl-celda.inactiva { opacity: 0.5; }
 .pl-celda.hueco { border-style: dashed; background: none; cursor: default; }
-.pl-contenido { margin-top: 12px; }
+.pl-contenido { margin: 12px 0; }
+.pl-contenido-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pl-contenido-cab .sub { margin: 0; }
 .pl-lista { list-style: none; margin: 0; padding: 0; }
 .pl-lista li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--dax-rule); }
 .pl-lista b { font-weight: 500; font-family: var(--dax-mono); }

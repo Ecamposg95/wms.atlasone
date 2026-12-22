@@ -85,8 +85,13 @@ function Hoja({ e, papel }: { e: Etiqueta; papel: Papel }) {
   );
 }
 
+/** Lo que manda el Plano («Imprimir etiquetas del estante»): «P01|E04». */
+export const K_ETIQUETAR_ESTANTE = 'wms_etiquetar_estante';
+
 export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
-  const [tipo, setTipo] = useState<'productos' | 'ubicaciones'>('productos');
+  const [delPlano] = useState(() => sessionStorage.getItem(K_ETIQUETAR_ESTANTE) ?? '');
+  useEffect(() => { sessionStorage.removeItem(K_ETIQUETAR_ESTANTE); }, []);
+  const [tipo, setTipo] = useState<'productos' | 'ubicaciones'>(delPlano ? 'ubicaciones' : 'productos');
   const [imp, setImp] = useState<Impresora>(leerImpresora);
   const [configurando, setConfigurando] = useState(false);
   const [estado, setEstado] = useState<{ tono: 'ok' | 'err'; texto: string } | null>(null);
@@ -126,7 +131,7 @@ export function Etiquetas({ sucursal }: { sucursal: Sucursal }) {
   const lote = productos.map(({ p, copias }) => ({ p, n: copiasDe(copias, COPIAS_ATLAS), v: vistas[p.variant_id] })).filter((x) => x.n > 0);
   const totalAtlas = lote.reduce((s, x) => s + x.n, 0);
   const [ubis, setUbis] = useState<Ubicacion[]>([]);
-  const [alcance, setAlcance] = useState('');
+  const [alcance, setAlcance] = useState(delPlano);
 
   useEffect(() => {
     api.ubicaciones(sucursal.id, true).then(setUbis, () => {});

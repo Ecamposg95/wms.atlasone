@@ -104,6 +104,9 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
   app.post('/ubicaciones/lote', async (c) =>
     c.json(ubicaciones.crearLote(db, c.get('ctx'), ubicaciones.LoteIn.parse(await cuerpo(c))), 201),
   );
+  app.post('/ubicaciones/estante', async (c) =>
+    c.json(ubicaciones.crearEstante(db, c.get('ctx'), ubicaciones.EstanteIn.parse(await cuerpo(c))), 201),
+  );
   app.patch('/ubicaciones/:id', async (c) => {
     const { activa } = z.object({ activa: z.boolean() }).parse(await cuerpo(c));
     return c.json(ubicaciones.cambiarActiva(db, c.get('ctx'), entero(c.req.param('id'), 'id'), activa));

@@ -375,6 +375,8 @@ export const api = {
     pedir<Ubicacion>('POST', '/ubicaciones', u),
   crearLote: (l: { branch_id: number; zona: string; rack_desde: number; rack_hasta: number; niveles: number; posiciones: number; formato?: 'corto' | 'estante' }) =>
     pedir<{ creadas: number; existentes: number }>('POST', '/ubicaciones/lote', l),
+  crearEstante: (e: { branch_id: number; zona: string; rack: string; niveles: number; posiciones: number }) =>
+    pedir<{ creadas: number; existentes: number }>('POST', '/ubicaciones/estante', e),
   activarUbicacion: (id: number, activa: boolean) => pedir<Ubicacion>('PATCH', `/ubicaciones/${id}`, { activa }),
   recepciones: (branch_id: number) => pedir<Recepcion[]>('GET', `/recepciones${qs({ branch_id })}`),
   recepcion: (id: number) => pedir<Recepcion>('GET', `/recepciones/${id}`),

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as PE } from 'react';
 import { api, type ElementoPlano, type PlantaPlano, type Sucursal, type Ubicacion } from '../api/wms';
 import { Card } from '../components/ui';
+import { K_ETIQUETAR_ESTANTE } from './etiquetas';
 
 /**
  * Croquis de la bodega, sin escala: por planta, sus estantes y las referencias
@@ -314,7 +315,7 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
         </Card>
       )}
       {elegido && !editando && elegido.el.tipo === 'estante' && (
-        <Estante sucursal={sucursal} planta={elegido.planta} el={elegido.el} r={porEstante.get(`${elegido.planta.codigo}|${elegido.el.codigo}`)} onCerrar={() => setSel(null)} />
+        <Estante sucursal={sucursal} planta={elegido.planta} el={elegido.el} r={porEstante.get(`${elegido.planta.codigo}|${elegido.el.codigo}`)} onCerrar={() => setSel(null)} onCambio={() => api.ubicaciones(sucursal.id).then(setUbis, () => {})} />
       )}
     </div>
   );
@@ -448,49 +449,128 @@ function Dibujo({ planta, editando, sel, resumen, tope, anchoMayor, herramienta,
 }
 
 /** Un estante visto de frente: niveles de abajo hacia arriba, posiciones de izquierda a derecha. */
-function Estante({ sucursal, planta, el, r, onCerrar }: { sucursal: Sucursal; planta: PlantaPlano; el: ElementoPlano; r: Resumen | undefined; onCerrar: () => void }) {
-  const [abierta, setAbierta] = useState<Ubicacion | null>(null);
+function Estante({ sucursal, planta, el, r, onCerrar, onCambio }: { sucursal: Sucursal; planta: PlantaPlano; el: ElementoPlano; r: Resumen | undefined; onCerrar: () => void; onCambio: () => void }) {
+  const [abiertaId, setAbiertaId] = useState<number | null>(null);
   const [contenido, setContenido] = useState<{ nombre: string; sku: string | null; cantidad: number }[] | null>(null);
-  useEffect(() => { setAbierta(null); }, [planta.codigo, el.codigo]);
+  const [alta, setAlta] = useState({ niveles: '4', posiciones: '3' });
+  const [ampliando, setAmpliando] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState('');
+  const [aviso, setAviso] = useState('');
+  const abierta = r?.ubicaciones.find((u) => u.id === abiertaId) ?? null;
+  const base = `${planta.codigo}-${el.codigo}`;
+  const mayor = (k: 'nivel' | 'posicion') => Math.max(0, ...(r?.ubicaciones ?? []).map((u) => Number(u[k]) || 0));
+  const hayN = mayor('nivel');
+  const hayP = mayor('posicion');
+
+  useEffect(() => {
+    setAbiertaId(null);
+    setAmpliando(false);
+    setError('');
+    setAviso('');
+  }, [planta.codigo, el.codigo]);
   useEffect(() => {
     setContenido(null);
-    if (!abierta) return;
+    if (abiertaId === null) return;
     let vivo = true;
-    api.existencias({ branch_id: sucursal.id, ubicacion_id: abierta.id, limit: 200 }).then(
+    api.existencias({ branch_id: sucursal.id, ubicacion_id: abiertaId, limit: 200 }).then(
       (x) => vivo && setContenido(x.items.map((i) => ({ nombre: i.nombre, sku: i.sku, cantidad: i.cantidad }))),
       () => vivo && setContenido([]),
     );
     return () => { vivo = false; };
-  }, [abierta, sucursal.id]);
+  }, [abiertaId, sucursal.id]);
 
-  const titulo = `${planta.codigo}-${el.codigo} · ${planta.nombre}`;
+  const hacer = async (fn: () => Promise<string>) => {
+    setError('');
+    setAviso('');
+    setOcupado(true);
+    try {
+      setAviso(await fn());
+      onCambio();
+    } catch (x) {
+      setError((x as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  };
+  const n = Math.floor(Number(alta.niveles)) || 0;
+  const p = Math.floor(Number(alta.posiciones)) || 0;
+  const valido = n >= 1 && n <= 20 && p >= 1 && p <= 50;
+  const yaHay = new Set((r?.ubicaciones ?? []).map((u) => u.codigo));
+  const dd = (x: number) => String(x).padStart(2, '0');
+  let nuevas = 0;
+  if (valido) for (let a = 1; a <= n; a++) for (let b = 1; b <= p; b++) if (!yaHay.has(`${base}-N${dd(a)}-P${dd(b)}`)) nuevas++;
+  const darDeAlta = (ev: { preventDefault: () => void }) => {
+    ev.preventDefault();
+    hacer(async () => {
+      const x = await api.crearEstante({ branch_id: sucursal.id, zona: planta.codigo, rack: el.codigo, niveles: n, posiciones: p });
+      setAmpliando(false);
+      return `Se ${x.creadas === 1 ? 'creó 1 ubicación' : `crearon ${x.creadas} ubicaciones`} en ${base}.`;
+    });
+  };
+  const imprimir = () => {
+    sessionStorage.setItem(K_ETIQUETAR_ESTANTE, `${planta.codigo}|${el.codigo}`);
+    location.hash = '#/etiquetas';
+  };
+  const formulario = (
+    <form className="linea" onSubmit={darDeAlta}>
+      <label className="field corto">
+        <span>Niveles</span>
+        <input value={alta.niveles} onChange={(x) => setAlta({ ...alta, niveles: x.target.value })} inputMode="numeric" aria-describedby="pl-alta-nota" />
+      </label>
+      <label className="field corto">
+        <span>Posiciones por nivel</span>
+        <input value={alta.posiciones} onChange={(x) => setAlta({ ...alta, posiciones: x.target.value })} inputMode="numeric" aria-describedby="pl-alta-nota" />
+      </label>
+      <button className="btn primary" disabled={ocupado || !valido || !nuevas}>{nuevas ? `Crear ${nuevas} ${nuevas === 1 ? 'ubicación' : 'ubicaciones'}` : 'Nada que crear'}</button>
+      {r && <button type="button" className="btn" onClick={() => setAmpliando(false)}>Cancelar</button>}
+    </form>
+  );
+  const nota = (
+    <p className="muted note" id="pl-alta-nota">
+      {!valido
+        ? 'De 1 a 20 niveles y de 1 a 50 posiciones por nivel.'
+        : <>De <span className="mono">{base}-N01-P01</span> a <span className="mono">{base}-N{dd(n)}-P{dd(p)}</span>{r ? '. Las que ya existen se quedan como están.' : '.'}</>}
+    </p>
+  );
+  const mensajes = (
+    <>
+      {error && <p className="err" role="alert">{error}</p>}
+      {aviso && <p className="ok" role="status">{aviso}</p>}
+    </>
+  );
+
+  const titulo = `${base} · ${planta.nombre}`;
   if (!r)
     return (
       <Card title={titulo} right={<button className="btn" onClick={onCerrar}>Cerrar</button>}>
-        <p className="muted note">Este estante todavía no tiene ubicaciones. Dalas de alta en Ubicaciones con planta <span className="mono">{planta.codigo}</span> y estante <span className="mono">{el.codigo.replace(/^E0*/, '') || el.codigo}</span>, con sus niveles y posiciones reales.</p>
-        <div className="form-row"><a className="btn primary" href="#/ubicaciones">Ir a Ubicaciones</a></div>
+        <p className="muted note">Este estante todavía no tiene ubicaciones. Cuenta sus niveles de abajo hacia arriba y las posiciones de cada nivel de izquierda a derecha, mirando el frente, y dalas de alta aquí.</p>
+        {formulario}
+        {nota}
+        {mensajes}
       </Card>
     );
   const niveles = [...new Set(r.ubicaciones.map((u) => u.nivel ?? ''))].sort(natural).reverse();
   const posiciones = [...new Set(r.ubicaciones.map((u) => u.posicion ?? ''))].sort(natural);
-  const en = (n: string, p: string) => r.ubicaciones.find((u) => (u.nivel ?? '') === n && (u.posicion ?? '') === p);
+  const en = (nv: string, ps: string) => r.ubicaciones.find((u) => (u.nivel ?? '') === nv && (u.posicion ?? '') === ps);
+  const activas = r.ubicaciones.filter((u) => u.activa).length;
   return (
     <Card title={titulo} right={<button className="btn" onClick={onCerrar}>Cerrar</button>}>
-      <p className="muted note">{r.ubicaciones.length} ubicaciones · {num(r.piezas)} piezas. Visto de frente: el nivel 1 es el de abajo. Toca una posición para ver lo que guarda.</p>
+      <p className="muted note">{r.ubicaciones.length} ubicaciones{activas < r.ubicaciones.length ? ` (${r.ubicaciones.length - activas} sin uso)` : ''} · {num(r.piezas)} piezas. Visto de frente: el nivel 1 es el de abajo. Toca una posición para ver lo que guarda.</p>
       <div className="scroll">
         <table className="pl-frente">
           <tbody>
-            {niveles.map((n) => (
-              <tr key={n}>
-                <th scope="row">N{n.padStart(2, '0')}</th>
-                {posiciones.map((p) => {
-                  const u = en(n, p);
+            {niveles.map((nv) => (
+              <tr key={nv}>
+                <th scope="row">N{nv.padStart(2, '0')}</th>
+                {posiciones.map((ps) => {
+                  const u = en(nv, ps);
                   return (
-                    <td key={p}>
+                    <td key={ps}>
                       {u ? (
-                        <button className={`pl-celda${u.piezas > 0 ? ' llena' : ''}${abierta?.id === u.id ? ' on' : ''}${u.activa ? '' : ' inactiva'}`} onClick={() => setAbierta(abierta?.id === u.id ? null : u)} aria-pressed={abierta?.id === u.id} aria-label={`${u.codigo}, ${num(u.piezas)} piezas`}>
-                          <span className="mono">P{p.padStart(2, '0')}</span>
-                          <b>{num(u.piezas)}</b>
+                        <button className={`pl-celda${u.piezas > 0 ? ' llena' : ''}${abiertaId === u.id ? ' on' : ''}${u.activa ? '' : ' inactiva'}`} onClick={() => setAbiertaId(abiertaId === u.id ? null : u.id)} aria-pressed={abiertaId === u.id} aria-label={`${u.codigo}, ${u.activa ? `${num(u.piezas)} piezas` : 'sin uso'}`}>
+                          <span className="mono">P{ps.padStart(2, '0')}</span>
+                          <b>{u.activa ? num(u.piezas) : '—'}</b>
                         </button>
                       ) : <span className="pl-celda hueco" />}
                     </td>
@@ -503,7 +583,19 @@ function Estante({ sucursal, planta, el, r, onCerrar }: { sucursal: Sucursal; pl
       </div>
       {abierta && (
         <div className="pl-contenido">
-          <h3 className="sub"><span className="mono">{abierta.codigo}</span></h3>
+          <div className="pl-contenido-cab">
+            <h3 className="sub"><span className="mono">{abierta.codigo}</span>{abierta.activa ? '' : ' · sin uso'}</h3>
+            <button
+              className="btn"
+              disabled={ocupado}
+              onClick={() => hacer(async () => {
+                const u = await api.activarUbicacion(abierta.id, !abierta.activa);
+                return u.activa ? `${u.codigo} vuelve a estar en uso.` : `${u.codigo} queda sin uso: no sale en etiquetas ni en conteos.`;
+              })}
+            >
+              {abierta.activa ? 'Marcar sin uso' : 'Volver a usar'}
+            </button>
+          </div>
           {!contenido && <p className="muted">Cargando…</p>}
           {contenido && !contenido.length && <p className="empty">Vacía.</p>}
           {contenido && contenido.length > 0 && (
@@ -513,6 +605,19 @@ function Estante({ sucursal, planta, el, r, onCerrar }: { sucursal: Sucursal; pl
           )}
         </div>
       )}
+      {ampliando ? (
+        <>
+          <h3 className="sub">Agregar niveles o posiciones</h3>
+          {formulario}
+          {nota}
+        </>
+      ) : (
+        <div className="form-row">
+          <button className="btn primary" disabled={!activas} onClick={imprimir}>Imprimir etiquetas del estante</button>
+          <button className="btn" onClick={() => { setAlta({ niveles: String(hayN || 4), posiciones: String(hayP || 3) }); setAmpliando(true); setAviso(''); }}>Agregar niveles o posiciones</button>
+        </div>
+      )}
+      {mensajes}
     </Card>
   );
 }
