@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as PE } from 'react';
-import { api, type ElementoPlano, type PlantaPlano, type Sucursal, type Ubicacion } from '../api/wms';
+import { api, type Conteo, type ElementoPlano, type PlantaPlano, type Sucursal, type Ubicacion } from '../api/wms';
+import { K_ABRIR_CONTEO } from './conteo';
 import { Card } from '../components/ui';
 import { K_ETIQUETAR_ESTANTE } from './etiquetas';
 
@@ -46,6 +47,7 @@ type Sel = { planta: number; elemento: number } | null;
 export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
   const [plantas, setPlantas] = useState<PlantaPlano[] | null>(null);
   const [ubis, setUbis] = useState<Ubicacion[]>([]);
+  const [conteos, setConteos] = useState<Conteo[]>([]);
   const [borrador, setBorrador] = useState<PlantaPlano[] | null>(null);
   const [sel, setSel] = useState<Sel>(null);
   const [error, setError] = useState('');
@@ -60,6 +62,7 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
   const cargar = useCallback(() => {
     api.plano(sucursal.id).then((p) => setPlantas(p.plantas), (x: Error) => setError(x.message));
     api.ubicaciones(sucursal.id).then(setUbis, () => {});
+    api.conteos(sucursal.id).then(setConteos, () => {});
   }, [sucursal.id]);
   useEffect(cargar, [cargar]);
 
@@ -77,6 +80,11 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
     return m;
   }, [ubis]);
   const tope = useMemo(() => Math.max(1, ...[...porEstante.values()].map((r) => r.piezas)), [porEstante]);
+
+  const avance = useMemo(() => {
+    const estantes = (plantas ?? []).flatMap((x) => x.elementos.filter((y) => y.tipo === 'estante').map((y) => `${x.codigo}|${y.codigo}`));
+    return { total: estantes.length, conUbicaciones: estantes.filter((k) => porEstante.has(k)).length };
+  }, [plantas, porEstante]);
 
   const editando = borrador !== null;
   const vista = borrador ?? plantas ?? [];
@@ -227,7 +235,7 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
         )}
         <p className="muted note">
           {!editando
-            ? 'Croquis sin escala. Toca un estante para ver sus niveles y lo que guarda.'
+            ? `Croquis sin escala. Toca un estante para ver sus niveles y lo que guarda.${avance.total ? ` ${avance.conUbicaciones} de ${avance.total} estantes con ubicaciones dadas de alta.` : ''}`
             : herramienta === 'elegir'
               ? 'Arrastra un elemento para moverlo y su esquina inferior derecha para cambiarle el tamaño; con las flechas se mueve y con Mayús + flechas cambia de tamaño. Es un croquis sin escala.'
               : `Arrastra sobre la cuadrícula de una planta para dibujar ${herramienta === 'estante' ? 'un estante' : herramienta === 'referencia' ? 'una referencia' : `${herramienta === 'escalera' ? 'una' : 'un'} ${herramienta}`}. Puedes dibujar varios seguidos.`}
@@ -315,7 +323,7 @@ export function PlanoBodega({ sucursal }: { sucursal: Sucursal }) {
         </Card>
       )}
       {elegido && !editando && elegido.el.tipo === 'estante' && (
-        <Estante sucursal={sucursal} planta={elegido.planta} el={elegido.el} r={porEstante.get(`${elegido.planta.codigo}|${elegido.el.codigo}`)} onCerrar={() => setSel(null)} onCambio={() => api.ubicaciones(sucursal.id).then(setUbis, () => {})} />
+        <Estante sucursal={sucursal} planta={elegido.planta} el={elegido.el} r={porEstante.get(`${elegido.planta.codigo}|${elegido.el.codigo}`)} conteos={conteos} onCerrar={() => setSel(null)} onCambio={() => api.ubicaciones(sucursal.id).then(setUbis, () => {})} />
       )}
     </div>
   );
@@ -449,7 +457,9 @@ function Dibujo({ planta, editando, sel, resumen, tope, anchoMayor, herramienta,
 }
 
 /** Un estante visto de frente: niveles de abajo hacia arriba, posiciones de izquierda a derecha. */
-function Estante({ sucursal, planta, el, r, onCerrar, onCambio }: { sucursal: Sucursal; planta: PlantaPlano; el: ElementoPlano; r: Resumen | undefined; onCerrar: () => void; onCambio: () => void }) {
+const fechaCorta = (iso: string) => new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+
+function Estante({ sucursal, planta, el, r, conteos, onCerrar, onCambio }: { sucursal: Sucursal; planta: PlantaPlano; el: ElementoPlano; r: Resumen | undefined; conteos: Conteo[]; onCerrar: () => void; onCambio: () => void }) {
   const [abiertaId, setAbiertaId] = useState<number | null>(null);
   const [contenido, setContenido] = useState<{ nombre: string; sku: string | null; cantidad: number }[] | null>(null);
   const [alta, setAlta] = useState({ niveles: '4', posiciones: '3' });
@@ -507,6 +517,26 @@ function Estante({ sucursal, planta, el, r, onCerrar, onCambio }: { sucursal: Su
       setAmpliando(false);
       return `Se ${x.creadas === 1 ? 'creó 1 ubicación' : `crearon ${x.creadas} ubicaciones`} en ${base}.`;
     });
+  };
+  // Los conteos propios de este estante («Rack P01-E04»), del más nuevo al más viejo.
+  const suyos = conteos.filter((c) => c.alcance === `Rack ${planta.codigo}-${el.codigo}`).sort((a, b) => b.id - a.id);
+  const enCurso = suyos.find((c) => c.estado === 'ABIERTO' || c.estado === 'CERRADO');
+  const ultimo = suyos.find((c) => c.estado === 'APLICADO');
+  const abrirConteo = (id: number) => {
+    sessionStorage.setItem(K_ABRIR_CONTEO, String(id));
+    location.hash = '#/conteo';
+  };
+  const contar = async () => {
+    if (enCurso) return abrirConteo(enCurso.id);
+    setError('');
+    setAviso('');
+    setOcupado(true);
+    try {
+      abrirConteo((await api.crearConteo({ branch_id: sucursal.id, zona: planta.codigo, rack: el.codigo, a_ciegas: true })).id);
+    } catch (x) {
+      setError((x as Error).message);
+      setOcupado(false);
+    }
   };
   const imprimir = () => {
     sessionStorage.setItem(K_ETIQUETAR_ESTANTE, `${planta.codigo}|${el.codigo}`);
@@ -614,9 +644,17 @@ function Estante({ sucursal, planta, el, r, onCerrar, onCambio }: { sucursal: Su
       ) : (
         <div className="form-row">
           <button className="btn primary" disabled={!activas} onClick={imprimir}>Imprimir etiquetas del estante</button>
+          <button className="btn" disabled={ocupado || !activas} onClick={contar}>{enCurso ? `Seguir el conteo ${enCurso.folio}` : 'Contar este estante'}</button>
           <button className="btn" onClick={() => { setAlta({ niveles: String(hayN || 4), posiciones: String(hayP || 3) }); setAmpliando(true); setAviso(''); }}>Agregar niveles o posiciones</button>
         </div>
       )}
+      <p className="muted note">
+        {enCurso
+          ? `Conteo ${enCurso.folio} ${enCurso.estado === 'ABIERTO' ? 'en curso' : 'cerrado, por aplicar'}: ${enCurso.contadas} de ${enCurso.ubicaciones} ubicaciones contadas.`
+          : ultimo
+            ? `Último conteo del estante: ${ultimo.folio}, aplicado el ${fechaCorta(ultimo.aplicado_at ?? ultimo.created_at)}${ultimo.aplicado_por ? ` por ${ultimo.aplicado_por}` : ''}.`
+            : 'Este estante todavía no se ha contado por separado. El conteo es a ciegas: se escanea cada posición y lo que guarda.'}
+      </p>
       {mensajes}
     </Card>
   );

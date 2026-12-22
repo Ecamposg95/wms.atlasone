@@ -501,7 +501,7 @@ form > .form-row { margin-top: 12px; }
 .pl-m.poco { background: var(--dax-b3d-poco); }
 .pl-m.mucho { background: var(--dax-b3d-mucho); border-color: var(--dax-b3d-mucho); }
 .pl-planta-ed { margin-bottom: 10px; align-items: end; }
-table.pl-frente { width: auto; border-collapse: separate; border-spacing: 6px; }
+table.pl-frente { width: auto; min-width: 0; border-collapse: separate; border-spacing: 6px; }
 table.pl-frente th { font-family: var(--dax-mono); font-weight: 400; font-size: 12px; color: var(--dax-faint); padding: 0 6px 0 0; border: 0; text-align: right; }
 table.pl-frente td { padding: 0; border: 0; }
 .pl-celda { display: grid; gap: 2px; justify-items: center; min-width: 64px; min-height: 52px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--dax-rule); background: var(--dax-b3d-vacio); color: var(--dax-ink); font: inherit; cursor: pointer; }
