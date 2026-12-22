@@ -9,11 +9,15 @@ const num = (n: number) => n.toLocaleString('es-MX', { maximumFractionDigits: 2 
 const fecha = (iso: string) => new Date(iso).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' });
 const signo = (n: number) => (n > 0 ? `+${num(n)}` : num(n));
 
+/** El conteo que el Plano pide abrir («Contar este estante»). */
+export const K_ABRIR_CONTEO = 'wms_abrir_conteo';
+
 /** Conteo físico por ubicación: lo usa cualquier rol de bodega. */
 export function Conteo({ sucursal }: { sucursal: Sucursal }) {
   const [lista, setLista] = useState<Cnt[] | null>(null);
   const [ubis, setUbis] = useState<Ubicacion[]>([]);
-  const [abierto, setAbierto] = useState<number | null>(null);
+  const [abierto, setAbierto] = useState<number | null>(() => Number(sessionStorage.getItem(K_ABRIR_CONTEO)) || null);
+  useEffect(() => { sessionStorage.removeItem(K_ABRIR_CONTEO); }, []);
   const [error, setError] = useState('');
   const cargar = useCallback(() => {
     api.conteos(sucursal.id).then(setLista, (e: Error) => setError(e.message));
