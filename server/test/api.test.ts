@@ -184,6 +184,20 @@ describe('agruparPorVariante', () => {
   });
 });
 
+describe('alta de un estante del croquis', () => {
+  it('crea sus niveles y posiciones, y repetirla con más solo agrega lo nuevo', async () => {
+    const b = { branch_id: 10, zona: 'p02', rack: 'e11', niveles: 2, posiciones: 3 };
+    expect((await api('POST', '/ubicaciones/estante', b)).body).toEqual({ creadas: 6, existentes: 0 });
+    expect((await api('POST', '/ubicaciones/estante', { ...b, niveles: 3 })).body).toEqual({ creadas: 3, existentes: 6 });
+    const l = (await api('GET', '/ubicaciones?branch_id=10')).body as { codigo: string }[];
+    expect(l.find((u) => u.codigo === 'P02-E11-N03-P02')).toMatchObject({ zona: 'P02', rack: 'E11', nivel: '3', posicion: '2' });
+  });
+  it('rechaza códigos con guiones y medidas fuera de rango', async () => {
+    expect((await api('POST', '/ubicaciones/estante', { branch_id: 10, zona: 'P02', rack: 'E-1', niveles: 1, posiciones: 1 })).status).toBe(422);
+    expect((await api('POST', '/ubicaciones/estante', { branch_id: 10, zona: 'P02', rack: 'E12', niveles: 0, posiciones: 1 })).status).toBe(422);
+  });
+});
+
 describe('bloque con código de estantes', () => {
   it('crea PLANTA-E04-N02-P03 y distingue plantas', async () => {
     for (const zona of ['p01', 'pb']) {

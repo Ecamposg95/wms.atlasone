@@ -28,6 +28,15 @@ export const LoteIn = z.object({
   formato: z.enum(['corto', 'estante']).default('corto'),
 });
 
+/** Un estante del croquis con sus niveles y posiciones: PLANTA-ESTANTE-N02-P03. */
+export const EstanteIn = z.object({
+  branch_id: z.number().int().positive(),
+  zona: parte.min(1),
+  rack: parte.min(1),
+  niveles: z.number().int().min(1).max(20),
+  posiciones: z.number().int().min(1).max(50),
+});
+
 export const MAX_LOTE = 2000;
 
 export interface Ubicacion {
@@ -129,6 +138,29 @@ export function crearLote(db: Db, ctx: Contexto, b: z.infer<typeof LoteIn>) {
         }
   });
   return { creadas, existentes: total - creadas };
+}
+
+/**
+ * Da de alta las ubicaciones de un estante. Las que ya existen se saltan, así
+ * que también sirve para agregarle niveles o posiciones a uno que ya tiene.
+ */
+export function crearEstante(db: Db, ctx: Contexto, b: z.infer<typeof EstanteIn>) {
+  exigirSucursal(ctx, b.branch_id);
+  const zona = b.zona.toUpperCase();
+  const rack = b.rack.toUpperCase();
+  const ins = db.prepare(
+    `INSERT OR IGNORE INTO ubicaciones (org_id, branch_id, codigo, zona, rack, nivel, posicion, tipo, creado_por, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'RACK', ?, ?)`,
+  );
+  const quien = nombreUsuario(ctx.usuario);
+  const ts = ahora();
+  let creadas = 0;
+  enTransaccion(db, () => {
+    for (let n = 1; n <= b.niveles; n++)
+      for (let p = 1; p <= b.posiciones; p++)
+        creadas += Number(ins.run(ctx.sesion.orgId, b.branch_id, `${zona}-${rack}-N${pad(n)}-P${pad(p)}`, zona, rack, String(n), String(p), quien, ts).changes);
+  });
+  return { creadas, existentes: b.niveles * b.posiciones - creadas };
 }
 
 export function cambiarActiva(db: Db, ctx: Contexto, id: number, activa: boolean): Ubicacion {
