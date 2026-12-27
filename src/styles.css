@@ -527,7 +527,6 @@ table.pl-frente td { padding: 0; border: 0; }
 .pl-herramientas { width: fit-content; border-radius: 20px; }
 
 /* ── Libreta de bodega ─────────────────────────────────────────────────── */
-.bit-modo { margin-bottom: 16px; }
 .lib-form { display: flex; flex-direction: column; gap: 18px; }
 .lib-sentido { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .lib-sentido button { min-height: 56px; border-radius: 14px; border: 1px solid var(--dax-rule); background: var(--dax-surface); font-size: 18px; font-weight: 400; color: var(--dax-muted); cursor: pointer; }
@@ -560,3 +559,11 @@ table.lib-tabla { width: 100%; min-width: 0; margin-bottom: 14px; }
 .lib-que .muted { font-size: 13px; overflow-wrap: anywhere; }
 .lib-apunte.anulado .lib-prenda, .lib-apunte.anulado .lib-cantidad { text-decoration: line-through; color: var(--dax-muted); }
 .lib-palabras .chip { min-height: 36px; padding: 0 12px; font-size: 13px; color: var(--dax-muted); border-style: dashed; }
+.lib-rotulo { font-size: 13px; color: var(--dax-muted); }
+.lib-campo > select { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid rgb(var(--dax-ink-rgb) / 0.2); background: var(--dax-surface); width: 100%; }
+.lib-campo > small { font-size: 12px; }
+.lib-producto { margin: 0; }
+.lib-catalogo { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; border: 1px solid var(--dax-rule); background: var(--dax-well); }
+.lib-catalogo ul { list-style: none; margin: 0; padding: 0; }
+.lib-catalogo button { width: 100%; min-height: 44px; text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none; cursor: pointer; }
+.lib-catalogo button:hover, .lib-catalogo button:focus-visible { background: var(--dax-surface); }
