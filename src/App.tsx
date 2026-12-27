@@ -3,7 +3,7 @@ import { Icon } from './components/ui';
 import { useStore } from './domain/store';
 import { Login } from './operacion/login';
 import { ConSesion, useSesion } from './operacion/sesion';
-import { Bitacora } from './operacion/bitacora';
+import { Bitacora } from './operacion/libreta';
 import { Conciliacion } from './operacion/conciliacion';
 import { Conteo } from './operacion/conteo';
 import { Escaner } from './operacion/escaner';
