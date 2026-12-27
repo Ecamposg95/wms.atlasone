@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { BotonCamara } from './camara';
 import { api, type EtiquetaVista, type ProductoInventario, type Sucursal, type Ubicacion } from '../api/wms';
 import { K_ETIQUETAR } from './productos';
+import { COPIAS_MAX, K_DISENO } from './etiquetar';
 import { useSesion } from './sesion';
 import { Card } from '../components/ui';
 import { barras } from './code128';
@@ -18,8 +19,7 @@ import { descripcion, EtiquetaNoCabe, LIMITES, normalizar, paraBarras, zplAlinea
  */
 /** Topes del módulo de etiquetas de Atlas ONE. */
 const MAX_ATLAS = 500;
-const COPIAS_ATLAS = 99;
-const K_DISENO = 'wms_etiqueta_diseno';
+const COPIAS_ATLAS = COPIAS_MAX;
 type Diseno = 'bodega' | 'atlas';
 
 /** La etiqueta de Atlas ONE tal como él la compone: mismos elementos que su ZPL. */

@@ -2,6 +2,8 @@ import { buscarUbicacion } from './ubicacion';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AjusteAtlas } from './ajuste-atlas';
 import { BotonCamara } from './camara';
+import { COPIAS_MAX, etiquetarProducto } from './etiquetar';
+import { useSesion } from './sesion';
 import { api, type Conteo as Cnt, type ConteoDetalle, type Sucursal, type Ubicacion, type Variante } from '../api/wms';
 import { Card, Pill } from '../components/ui';
 
@@ -281,6 +283,23 @@ function Captura({
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const campo = useRef<HTMLInputElement>(null);
+  // Etiquetar mientras se cuenta: el renglón abierto, sus copias y el resultado.
+  const { sesion } = useSesion();
+  const [etiquetando, setEtiquetando] = useState<{ variant_id: string; copias: string } | null>(null);
+  const [imprimiendo, setImprimiendo] = useState(false);
+  const [impreso, setImpreso] = useState<{ tono: 'ok' | 'err'; texto: string } | null>(null);
+  const imprimirEtiqueta = async (r: Renglon, copias: string) => {
+    setImprimiendo(true);
+    setImpreso(null);
+    try {
+      setImpreso({ tono: 'ok', texto: await etiquetarProducto(sucursal.id, r, Number(copias), sesion?.usuario.role !== 'BODEGUERO') });
+      setEtiquetando(null);
+    } catch (err) {
+      setImpreso({ tono: 'err', texto: (err as Error).message });
+    } finally {
+      setImprimiendo(false);
+    }
+  };
 
   const sumar = (v: Variante) => {
     setRenglones((rs) => {
@@ -344,6 +363,7 @@ function Captura({
         <button className="btn">Agregar</button>
       </form>
       {error && <p className="err" role="alert">{error}</p>}
+      {impreso && <p className={impreso.tono} role={impreso.tono === 'err' ? 'alert' : 'status'}>{impreso.texto}{impreso.tono === 'err' && impreso.texto.includes('Etiquetas') ? <> <a className="enlace" href="#/etiquetas">Ir a Etiquetas</a></> : null}</p>}
       {!renglones.length && <p className="empty">Nada capturado. Si la ubicación está vacía, guárdala así.</p>}
       {renglones.length > 0 && (
         <ul className="contados">
@@ -358,6 +378,18 @@ function Captura({
                   <input inputMode="decimal" value={r.cantidad} onChange={(e) => poner(e.target.value.replace(',', '.'))} aria-label={`Piezas de ${r.nombre}`} />
                   <button type="button" className="icono" aria-label={`Sumar una pieza de ${r.nombre}`} onClick={() => poner(String(n + 1))}>+</button>
                 </span>
+                {etiquetando?.variant_id === r.variant_id ? (
+                  <form className="contado-etiqueta" onSubmit={(e) => { e.preventDefault(); void imprimirEtiqueta(r, etiquetando.copias); }}>
+                    <label className="field corto">
+                      <span>Etiquetas</span>
+                      <input inputMode="numeric" value={etiquetando.copias} onChange={(e) => setEtiquetando({ ...etiquetando, copias: e.target.value.replace(/\D/g, '') })} autoFocus aria-label={`Etiquetas de ${r.nombre}`} />
+                    </label>
+                    <button className="btn primary" disabled={imprimiendo || !(Number(etiquetando.copias) >= 1) || Number(etiquetando.copias) > COPIAS_MAX}>{imprimiendo ? 'Enviando…' : 'Imprimir'}</button>
+                    <button type="button" className="btn" disabled={imprimiendo} onClick={() => setEtiquetando(null)}>Cancelar</button>
+                  </form>
+                ) : (
+                  <button type="button" className="btn" aria-label={`Imprimir etiquetas de ${r.nombre}`} onClick={() => { setEtiquetando({ variant_id: r.variant_id, copias: String(Math.min(Math.max(Math.floor(n), 1), COPIAS_MAX)) }); setImpreso(null); }}>Etiquetar</button>
+                )}
               </li>
             );
           })}
