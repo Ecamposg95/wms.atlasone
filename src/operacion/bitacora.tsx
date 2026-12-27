@@ -8,7 +8,7 @@ import { useSesion } from './sesion';
 
 /*
  * Bitácora de bodega: la tarjeta de papel F-WMS-01 (una por persona y por día,
- * entradas a la izquierda y salidas a la derecha) capturada en pantalla. Al
+ * salidas a la izquierda y entradas a la derecha) capturada en pantalla. Al
  * registrar, cada lado mueve la existencia en Atlas ONE.
  */
 const num = (n: number) => n.toLocaleString('es-MX', { maximumFractionDigits: 2 });
@@ -129,8 +129,8 @@ function Tarjetas({ sucursal }: { sucursal: Sucursal }) {
               <span className="muted">{fechaLarga(dia.fecha)} · {sucursal.nombre}</span>
             </header>
             <div className="tarjeta-lados">
-              <LadoDia titulo="Entradas" docs={t.documentos.filter((d) => d.lado === 'ENTRADA')} total={t.total_entradas} onCambio={cargar} />
               <LadoDia titulo="Salidas" docs={t.documentos.filter((d) => d.lado === 'SALIDA')} total={t.total_salidas} onCambio={cargar} />
+              <LadoDia titulo="Entradas" docs={t.documentos.filter((d) => d.lado === 'ENTRADA')} total={t.total_entradas} onCambio={cargar} />
             </div>
           </article>
         ))}
@@ -244,7 +244,8 @@ function Captura({
       </div>
 
       <div className="tarjeta-lados">
-        {(['entradas', 'salidas'] as const).map((l) => (
+        {/* Salidas a la izquierda y entradas a la derecha, como se pidió en bodega. */}
+        {(['salidas', 'entradas'] as const).map((l) => (
           <section className={`lado lado-${l}`} key={l}>
             <h3>{l === 'entradas' ? 'Entradas' : 'Salidas'}</h3>
             {/* key: al registrar se limpia también el renglón a medio capturar. */}

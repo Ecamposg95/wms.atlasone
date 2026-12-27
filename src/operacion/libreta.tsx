@@ -58,22 +58,22 @@ export function Libreta({ sucursal }: { sucursal: Sucursal }) {
         {error && <p className="err" role="alert">{error}</p>}
         {dia && (
           <div className="lib-totales">
-            <p className="lib-total lib-entrada"><span className="eyebrow">Entraron</span> <b className="mono" id="lib-total-entradas">{dia.total_entradas}</b></p>
             <p className="lib-total lib-salida"><span className="eyebrow">Salieron</span> <b className="mono" id="lib-total-salidas">{dia.total_salidas}</b></p>
+            <p className="lib-total lib-entrada"><span className="eyebrow">Entraron</span> <b className="mono" id="lib-total-entradas">{dia.total_entradas}</b></p>
           </div>
         )}
         {dia && dia.apuntes.length === 0 && <p className="empty">Sin apuntes el {fechaLarga(dia.fecha)}.</p>}
         {dia && dia.resumen.length > 0 && (
           <table className="lib-tabla lib-resumen">
             <thead>
-              <tr><th>Qué</th><th className="r">Entraron</th><th className="r">Salieron</th></tr>
+              <tr><th>Qué</th><th className="r">Salieron</th><th className="r">Entraron</th></tr>
             </thead>
             <tbody>
               {dia.resumen.map((r) => (
                 <tr key={r.prenda}>
                   <td>{r.prenda}</td>
-                  <td className="r mono">{r.entradas || '—'}</td>
                   <td className="r mono">{r.salidas || '—'}</td>
+                  <td className="r mono">{r.entradas || '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -178,8 +178,8 @@ function Apuntar({ sucursal, dia, catalogo, onApuntado }: { sucursal: Sucursal; 
     <Card title="Libreta de bodega" right={<span className="muted">{dia ? fechaLarga(dia.hoy) : ''}</span>}>
       <form className="lib-form" onSubmit={apuntar}>
         <div className="lib-sentido" role="group" aria-label="Entrada o salida">
-          <button type="button" className={`lib-entrada${sentido === 'ENTRADA' ? ' on' : ''}`} aria-pressed={sentido === 'ENTRADA'} onClick={() => setSentido('ENTRADA')}>Entrada</button>
           <button type="button" className={`lib-salida${sentido === 'SALIDA' ? ' on' : ''}`} aria-pressed={sentido === 'SALIDA'} onClick={() => setSentido('SALIDA')}>Salida</button>
+          <button type="button" className={`lib-entrada${sentido === 'ENTRADA' ? ' on' : ''}`} aria-pressed={sentido === 'ENTRADA'} onClick={() => setSentido('ENTRADA')}>Entrada</button>
         </div>
 
         <fieldset className="lib-campo">
