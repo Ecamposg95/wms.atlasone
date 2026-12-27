@@ -5,8 +5,9 @@ import { ahora, type Db } from './db.ts';
 
 /**
  * Libreta de bodega: lo que hoy se apunta a mano en la libreta, en pantalla.
- * Cada apunte dice si entró o salió, qué prenda (tenis, sudadera, chamarra…),
- * de qué marca y cuántas piezas. Es un registro grueso: no identifica el
+ * Cada apunte dice si entró o salió, qué es, escrito con libertad («tenis Air
+ * Force blancos»), de qué marca si se sabe y cuántas piezas. Los productos aún
+ * no están definidos: lo que se escribe se recuerda y se ofrece la siguiente vez. Es un registro grueso: no identifica el
  * producto exacto y por eso NO mueve existencia, ni en Atlas ONE ni en las
  * ubicaciones. Un apunte equivocado se anula (queda tachado), no se borra.
  */
@@ -19,7 +20,8 @@ const texto = (max: number) => z.string().trim().min(1).max(max);
 export const ApunteIn = z.object({
   branch_id: z.number().int().positive(),
   sentido: z.enum(['ENTRADA', 'SALIDA']),
-  prenda: texto(60),
+  /** Qué es, en texto libre. */
+  prenda: texto(120),
   marca: texto(80).nullish(),
   cantidad: z.number().int().positive().max(99_999),
   persona: texto(120).nullish(),
@@ -108,6 +110,8 @@ export function dia(db: Db, ctx: Contexto, branchId: number, fecha?: string) {
     total_entradas: suma('ENTRADA'),
     total_salidas: suma('SALIDA'),
     resumen: [...porPrenda.values()].sort((a, b) => a.prenda.localeCompare(b.prenda, 'es')),
+    /** Lo ya apuntado, lo más usado primero: se ofrece para no volver a escribirlo. */
+    frecuentes: prendasUsadas.slice(0, 40),
     prendas: [...PRENDAS, ...prendasUsadas.filter((p) => !PRENDAS.includes(p))],
     marcas: usados(db, org, branchId, 'marca'),
     personas: (db

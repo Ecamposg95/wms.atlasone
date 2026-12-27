@@ -317,6 +317,7 @@ export interface DiaLibreta {
   total_entradas: number;
   total_salidas: number;
   resumen: { prenda: string; entradas: number; salidas: number }[];
+  frecuentes: string[];
   prendas: string[];
   marcas: string[];
   personas: string[];

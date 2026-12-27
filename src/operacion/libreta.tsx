@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ApunteLibreta, type DiaLibreta, type Sucursal } from '../api/wms';
 import { Card } from '../components/ui';
 
 /*
  * Libreta de bodega: lo que se apuntaba a mano, en pantalla. Entró o salió,
- * qué prenda, de qué marca y cuántas piezas. Es un registro grueso: no mueve
+ * qué es (escrito con libertad), de qué marca si se sabe y cuántas piezas.
+ * Lo que se escribe se recuerda y se ofrece como botón la siguiente vez. Es un registro grueso: no mueve
  * existencia en Atlas ONE ni en las ubicaciones.
  */
 const fechaLarga = (iso: string) =>
@@ -12,6 +13,7 @@ const fechaLarga = (iso: string) =>
 const hora = (iso: string) => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' });
 const OTRA = '\u0000otra';
 const MARCAS_A_LA_VISTA = 14;
+const FRECUENTES_A_LA_VISTA = 12;
 type Sentido = 'ENTRADA' | 'SALIDA';
 
 export function Libreta({ sucursal }: { sucursal: Sucursal }) {
@@ -56,22 +58,22 @@ export function Libreta({ sucursal }: { sucursal: Sucursal }) {
         {error && <p className="err" role="alert">{error}</p>}
         {dia && (
           <div className="lib-totales">
-            <p className="lib-total lib-entrada"><span className="eyebrow">Entraron</span> <b className="mono" id="lib-total-entradas">{dia.total_entradas}</b></p>
             <p className="lib-total lib-salida"><span className="eyebrow">Salieron</span> <b className="mono" id="lib-total-salidas">{dia.total_salidas}</b></p>
+            <p className="lib-total lib-entrada"><span className="eyebrow">Entraron</span> <b className="mono" id="lib-total-entradas">{dia.total_entradas}</b></p>
           </div>
         )}
         {dia && dia.apuntes.length === 0 && <p className="empty">Sin apuntes el {fechaLarga(dia.fecha)}.</p>}
         {dia && dia.resumen.length > 0 && (
           <table className="lib-tabla lib-resumen">
             <thead>
-              <tr><th>Prenda</th><th className="r">Entraron</th><th className="r">Salieron</th></tr>
+              <tr><th>Qué</th><th className="r">Salieron</th><th className="r">Entraron</th></tr>
             </thead>
             <tbody>
               {dia.resumen.map((r) => (
                 <tr key={r.prenda}>
                   <td>{r.prenda}</td>
-                  <td className="r mono">{r.entradas || '—'}</td>
                   <td className="r mono">{r.salidas || '—'}</td>
+                  <td className="r mono">{r.entradas || '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -106,8 +108,8 @@ export function Libreta({ sucursal }: { sucursal: Sucursal }) {
 
 function Apuntar({ sucursal, dia, catalogo, onApuntado }: { sucursal: Sucursal; dia: DiaLibreta | null; catalogo: string[]; onApuntado: () => void }) {
   const [sentido, setSentido] = useState<Sentido>('ENTRADA');
-  const [prenda, setPrenda] = useState('');
-  const [prendaOtra, setPrendaOtra] = useState('');
+  const [que, setQue] = useState('');
+  const queRef = useRef<HTMLInputElement>(null);
   const [marca, setMarca] = useState('');
   const [marcaOtra, setMarcaOtra] = useState('');
   const [cantidad, setCantidad] = useState('1');
@@ -118,13 +120,26 @@ function Apuntar({ sucursal, dia, catalogo, onApuntado }: { sucursal: Sucursal; 
   const [error, setError] = useState('');
   const [hecho, setHecho] = useState('');
 
-  const prendas = dia?.prendas ?? [];
+  const frecuentes = (dia?.frecuentes ?? []).slice(0, FRECUENTES_A_LA_VISTA);
+  // Palabras para empezar a escribir; las que ya son un apunte frecuente no se repiten.
+  const palabras = (dia?.prendas ?? []).filter((p) => !frecuentes.includes(p));
+  /** Tocar una palabra la suma a lo escrito: «Tenis» y luego se sigue con «Air Force». */
+  const sumar = (p: string) => {
+    setQue((q) => (q.trim() ? `${q.trim()} ${p.toLocaleLowerCase('es')} ` : `${p} `));
+    // El cursor queda al final, listo para seguir escribiendo.
+    setTimeout(() => {
+      const i = queRef.current;
+      if (!i) return;
+      i.focus();
+      i.setSelectionRange(i.value.length, i.value.length);
+    });
+  };
   const usadas = dia?.marcas ?? [];
   // A la vista: primero las marcas ya apuntadas (las más usadas), luego las del catálogo.
   const marcas = [...usadas, ...catalogo.filter((m) => !usadas.some((u) => u.localeCompare(m, 'es', { sensitivity: 'base' }) === 0))];
   const aLaVista = marcas.slice(0, MARCAS_A_LA_VISTA);
 
-  const laPrenda = prenda === OTRA ? prendaOtra.trim() : prenda;
+  const laPrenda = que.replace(/\s+/g, ' ').trim();
   const laMarca = marca === OTRA ? marcaOtra.trim() : marca;
   const n = Number(cantidad);
   const valida = Number.isInteger(n) && n > 0 && n <= 99_999;
@@ -134,7 +149,7 @@ function Apuntar({ sucursal, dia, catalogo, onApuntado }: { sucursal: Sucursal; 
   const apuntar = async (e: FormEvent) => {
     e.preventDefault();
     setHecho('');
-    if (!laPrenda) return setError('Elige qué prenda es.');
+    if (!laPrenda) return setError('Escribe qué es.');
     if (!valida) return setError('Piezas: un número entero mayor a cero.');
     setEnviando(true);
     setError('');
@@ -145,8 +160,7 @@ function Apuntar({ sucursal, dia, catalogo, onApuntado }: { sucursal: Sucursal; 
       });
       setHecho(`Apuntado: ${a.sentido === 'ENTRADA' ? 'entraron' : 'salieron'} ${a.cantidad} ${a.prenda}${a.marca ? ` ${a.marca}` : ''}.`);
       // Se queda el sentido y la persona: suele venir más de un renglón de la misma entrega.
-      setPrenda('');
-      setPrendaOtra('');
+      setQue('');
       setMarca('');
       setMarcaOtra('');
       setCantidad('1');
@@ -164,21 +178,26 @@ function Apuntar({ sucursal, dia, catalogo, onApuntado }: { sucursal: Sucursal; 
     <Card title="Libreta de bodega" right={<span className="muted">{dia ? fechaLarga(dia.hoy) : ''}</span>}>
       <form className="lib-form" onSubmit={apuntar}>
         <div className="lib-sentido" role="group" aria-label="Entrada o salida">
-          <button type="button" className={`lib-entrada${sentido === 'ENTRADA' ? ' on' : ''}`} aria-pressed={sentido === 'ENTRADA'} onClick={() => setSentido('ENTRADA')}>Entrada</button>
           <button type="button" className={`lib-salida${sentido === 'SALIDA' ? ' on' : ''}`} aria-pressed={sentido === 'SALIDA'} onClick={() => setSentido('SALIDA')}>Salida</button>
+          <button type="button" className={`lib-entrada${sentido === 'ENTRADA' ? ' on' : ''}`} aria-pressed={sentido === 'ENTRADA'} onClick={() => setSentido('ENTRADA')}>Entrada</button>
         </div>
 
         <fieldset className="lib-campo">
           <legend>¿Qué es?</legend>
-          <div className="chips">
-            {prendas.map((p) => (
-              <button type="button" key={p} className={`chip${prenda === p ? ' on' : ''}`} aria-pressed={prenda === p} onClick={() => setPrenda(prenda === p ? '' : p)}>{p}</button>
-            ))}
-            <button type="button" className={`chip${prenda === OTRA ? ' on' : ''}`} aria-pressed={prenda === OTRA} onClick={() => setPrenda(prenda === OTRA ? '' : OTRA)}>Otra…</button>
-          </div>
-          {prenda === OTRA && (
-            <input value={prendaOtra} onChange={(e) => setPrendaOtra(e.target.value)} maxLength={60} placeholder="Escribe la prenda: chaleco, bufanda…" aria-label="Otra prenda" autoFocus />
+          <input ref={queRef} value={que} onChange={(e) => setQue(e.target.value)} maxLength={120} list="lib-frecuentes" autoComplete="off" placeholder="Escríbelo como quieras: tenis Air Force blancos…" aria-label="Qué es" />
+          <datalist id="lib-frecuentes">{(dia?.frecuentes ?? []).map((p) => <option key={p} value={p} />)}</datalist>
+          {frecuentes.length > 0 && (
+            <div className="chips" role="group" aria-label="Ya apuntados">
+              {frecuentes.map((p) => (
+                <button type="button" key={p} className={`chip${laPrenda === p ? ' on' : ''}`} aria-pressed={laPrenda === p} onClick={() => setQue(laPrenda === p ? '' : p)}>{p}</button>
+              ))}
+            </div>
           )}
+          <div className="chips lib-palabras" role="group" aria-label="Palabras para empezar">
+            {palabras.map((p) => (
+              <button type="button" key={p} className="chip" onClick={() => sumar(p)}>+ {p}</button>
+            ))}
+          </div>
         </fieldset>
 
         <fieldset className="lib-campo">
