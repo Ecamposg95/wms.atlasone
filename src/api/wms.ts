@@ -296,6 +296,31 @@ export interface DocumentoBitacora {
   piezas: number;
   lineas: (LineaBitacora & { id: number })[];
 }
+export interface ApunteLibreta {
+  id: number;
+  fecha: string;
+  sentido: 'ENTRADA' | 'SALIDA';
+  prenda: string;
+  marca: string | null;
+  cantidad: number;
+  persona: string | null;
+  nota: string | null;
+  usuario: string;
+  created_at: string;
+  anulado_at: string | null;
+  anulado_por: string | null;
+}
+export interface DiaLibreta {
+  fecha: string;
+  hoy: string;
+  apuntes: ApunteLibreta[];
+  total_entradas: number;
+  total_salidas: number;
+  resumen: { prenda: string; entradas: number; salidas: number }[];
+  prendas: string[];
+  marcas: string[];
+  personas: string[];
+}
 export interface DiaBitacora {
   fecha: string;
   hoy: string;
@@ -391,6 +416,12 @@ export const api = {
     t: { branch_id: number; persona: string; persona_id?: number; entradas: LineaBitacora[]; salidas: LineaBitacora[]; tipo_salida: string; motivo?: string },
   ) => pedir<DocumentoBitacora[]>('POST', '/bitacora', t, { 'Idempotency-Key': clave }),
   actualizarPersonal: () => pedir<{ personas: Persona[]; actualizado: string | null }>('POST', '/personal/actualizar'),
+  libreta: (branch_id: number, fecha?: string) => pedir<DiaLibreta>('GET', `/libreta${qs({ branch_id, fecha })}`),
+  apuntarLibreta: (
+    clave: string,
+    a: { branch_id: number; sentido: 'ENTRADA' | 'SALIDA'; prenda: string; marca?: string; cantidad: number; persona?: string; nota?: string },
+  ) => pedir<ApunteLibreta>('POST', '/libreta', a, { 'Idempotency-Key': clave }),
+  anularApunte: (id: number) => pedir<ApunteLibreta>('POST', `/libreta/${id}/anular`),
   reintentarBitacora: (id: number) => pedir<DocumentoBitacora>('POST', `/bitacora/${id}/reintentar`),
   autorizarBitacora: (id: number) => pedir<DocumentoBitacora>('POST', `/bitacora/${id}/autorizar`),
   rechazarBitacora: (id: number, nota: string) => pedir<DocumentoBitacora>('POST', `/bitacora/${id}/rechazar`, { nota }),

@@ -6,6 +6,7 @@ import { AtlasError, type AtlasClient } from './atlas.ts';
 import { HttpError, autenticar, exigirSucursal, type Env } from './auth.ts';
 import type { Db } from './db.ts';
 import * as bitacora from './bitacora.ts';
+import * as libreta from './libreta.ts';
 import * as conciliacion from './conciliacion.ts';
 import * as existencias from './existencias.ts';
 import * as ajustesAtlas from './ajustes-atlas.ts';
@@ -139,6 +140,16 @@ export function crearApp(db: Db, atlas: AtlasClient, opciones: { version?: strin
     const { documentos, nueva } = await bitacora.registrar(db, atlas, c.get('ctx'), body, clave);
     return c.json(documentos, nueva ? 201 : 200);
   });
+  // ── Libreta de bodega: apuntes gruesos, sin mover existencia ─────────────
+  app.get('/libreta', (c) => c.json(libreta.dia(db, c.get('ctx'), entero(c.req.query('branch_id'), 'branch_id'), c.req.query('fecha') || undefined)));
+  app.post('/libreta', async (c) => {
+    const clave = c.req.header('Idempotency-Key')?.trim();
+    if (!clave || clave.length > 100) throw new HttpError(400, 'Falta la cabecera Idempotency-Key.');
+    const { apunte, nuevo } = libreta.crear(db, c.get('ctx'), libreta.ApunteIn.parse(await cuerpo(c)), clave);
+    return c.json(apunte, nuevo ? 201 : 200);
+  });
+  app.post('/libreta/:id/anular', (c) => c.json(libreta.anular(db, c.get('ctx'), entero(c.req.param('id'), 'id'))));
+
   app.post('/personal/actualizar', async (c) => c.json(await personal.actualizar(db, atlas, c.get('ctx'))));
   app.post('/bitacora/:id/reintentar', async (c) =>
     c.json(await bitacora.sincronizar(db, atlas, c.get('ctx'), entero(c.req.param('id'), 'id'))),

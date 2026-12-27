@@ -288,6 +288,28 @@ const MIGRACIONES: string[] = [
     PRIMARY KEY (org_id, branch_id)
   );
   `,
+  // 11: libreta de bodega: apuntes gruesos de entradas y salidas (prenda, marca, piezas). No mueven existencia.
+  `
+  CREATE TABLE libreta_apuntes (
+    id          INTEGER PRIMARY KEY,
+    org_id      INTEGER NOT NULL,
+    branch_id   INTEGER NOT NULL,
+    fecha       TEXT    NOT NULL,
+    sentido     TEXT    NOT NULL CHECK (sentido IN ('ENTRADA', 'SALIDA')),
+    prenda      TEXT    NOT NULL,
+    marca       TEXT,
+    cantidad    INTEGER NOT NULL CHECK (cantidad > 0),
+    persona     TEXT,
+    nota        TEXT,
+    usuario     TEXT    NOT NULL,
+    clave       TEXT    NOT NULL,
+    created_at  TEXT    NOT NULL,
+    anulado_at  TEXT,
+    anulado_por TEXT
+  );
+  CREATE UNIQUE INDEX ux_libreta_clave ON libreta_apuntes (org_id, clave);
+  CREATE INDEX ix_libreta_dia ON libreta_apuntes (org_id, branch_id, fecha);
+  `,
 ];
 
 export type Db = DatabaseSync;

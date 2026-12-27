@@ -1,0 +1,233 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { api, type ApunteLibreta, type DiaLibreta, type Sucursal } from '../api/wms';
+import { Card } from '../components/ui';
+
+/*
+ * Libreta de bodega: lo que se apuntaba a mano, en pantalla. Entró o salió,
+ * qué prenda, de qué marca y cuántas piezas. Es un registro grueso: no mueve
+ * existencia en Atlas ONE ni en las ubicaciones.
+ */
+const fechaLarga = (iso: string) =>
+  new Date(`${iso}T12:00:00`).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const hora = (iso: string) => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' });
+const OTRA = '\u0000otra';
+const MARCAS_A_LA_VISTA = 14;
+type Sentido = 'ENTRADA' | 'SALIDA';
+
+export function Libreta({ sucursal }: { sucursal: Sucursal }) {
+  const [fecha, setFecha] = useState<string | undefined>(undefined);
+  const [dia, setDia] = useState<DiaLibreta | null>(null);
+  const [error, setError] = useState('');
+  /** Marcas del catálogo de Atlas ONE, si el rol las puede leer; si no, solo las ya apuntadas. */
+  const [catalogo, setCatalogo] = useState<string[]>([]);
+
+  const cargar = useCallback(() => {
+    setError('');
+    api.libreta(sucursal.id, fecha).then(setDia, (e: Error) => setError(e.message));
+  }, [sucursal.id, fecha]);
+  useEffect(cargar, [cargar]);
+  useEffect(() => {
+    api.catalogosProducto().then((c) => setCatalogo(c.marcas.map((m) => m.nombre)), () => setCatalogo([]));
+  }, []);
+
+  const anular = async (a: ApunteLibreta) => {
+    if (!window.confirm(`¿Anular el apunte de ${a.cantidad} ${a.prenda}${a.marca ? ` ${a.marca}` : ''}? Queda tachado en la libreta.`)) return;
+    try {
+      await api.anularApunte(a.id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    cargar();
+  };
+
+  return (
+    <>
+      <Apuntar sucursal={sucursal} dia={dia} catalogo={catalogo} onApuntado={() => (fecha ? setFecha(undefined) : cargar())} />
+
+      <Card
+        title="Apuntes del día"
+        right={
+          <label className="field en-linea">
+            <span className="sr">Fecha</span>
+            <input type="date" value={fecha ?? dia?.fecha ?? ''} max={dia?.hoy} onChange={(e) => setFecha(e.target.value || undefined)} />
+          </label>
+        }
+      >
+        {error && <p className="err" role="alert">{error}</p>}
+        {dia && (
+          <div className="lib-totales">
+            <p className="lib-total lib-entrada"><span className="eyebrow">Entraron</span> <b className="mono" id="lib-total-entradas">{dia.total_entradas}</b></p>
+            <p className="lib-total lib-salida"><span className="eyebrow">Salieron</span> <b className="mono" id="lib-total-salidas">{dia.total_salidas}</b></p>
+          </div>
+        )}
+        {dia && dia.apuntes.length === 0 && <p className="empty">Sin apuntes el {fechaLarga(dia.fecha)}.</p>}
+        {dia && dia.resumen.length > 0 && (
+          <table className="lib-tabla lib-resumen">
+            <thead>
+              <tr><th>Prenda</th><th className="r">Entraron</th><th className="r">Salieron</th></tr>
+            </thead>
+            <tbody>
+              {dia.resumen.map((r) => (
+                <tr key={r.prenda}>
+                  <td>{r.prenda}</td>
+                  <td className="r mono">{r.entradas || '—'}</td>
+                  <td className="r mono">{r.salidas || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {dia && dia.apuntes.length > 0 && (
+          <ul className="lib-apuntes">
+            {dia.apuntes.map((a) => (
+              <li key={a.id} className={`lib-apunte${a.anulado_at ? ' anulado' : ''}`}>
+                <span className={`lib-signo ${a.sentido === 'ENTRADA' ? 'lib-entrada' : 'lib-salida'}`}>{a.sentido === 'ENTRADA' ? 'Entró' : 'Salió'}</span>
+                <b className="mono lib-cantidad">{a.cantidad}</b>
+                <span className="lib-que">
+                  <span className="lib-prenda">{a.prenda}{a.marca ? ` · ${a.marca}` : ''}</span>
+                  <span className="muted">
+                    {hora(a.created_at)} · {a.usuario}
+                    {a.persona ? ` · ${a.sentido === 'ENTRADA' ? 'entregó' : 'se llevó'} ${a.persona}` : ''}
+                    {a.nota ? ` · ${a.nota}` : ''}
+                    {a.anulado_at ? ` · anulado por ${a.anulado_por}` : ''}
+                  </span>
+                </span>
+                {!a.anulado_at && (
+                  <button className="btn ghost" onClick={() => anular(a)} aria-label={`Anular apunte de ${a.cantidad} ${a.prenda}`}>Anular</button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </>
+  );
+}
+
+function Apuntar({ sucursal, dia, catalogo, onApuntado }: { sucursal: Sucursal; dia: DiaLibreta | null; catalogo: string[]; onApuntado: () => void }) {
+  const [sentido, setSentido] = useState<Sentido>('ENTRADA');
+  const [prenda, setPrenda] = useState('');
+  const [prendaOtra, setPrendaOtra] = useState('');
+  const [marca, setMarca] = useState('');
+  const [marcaOtra, setMarcaOtra] = useState('');
+  const [cantidad, setCantidad] = useState('1');
+  const [persona, setPersona] = useState('');
+  const [nota, setNota] = useState('');
+  const [clave, setClave] = useState(() => crypto.randomUUID());
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState('');
+  const [hecho, setHecho] = useState('');
+
+  const prendas = dia?.prendas ?? [];
+  const usadas = dia?.marcas ?? [];
+  // A la vista: primero las marcas ya apuntadas (las más usadas), luego las del catálogo.
+  const marcas = [...usadas, ...catalogo.filter((m) => !usadas.some((u) => u.localeCompare(m, 'es', { sensitivity: 'base' }) === 0))];
+  const aLaVista = marcas.slice(0, MARCAS_A_LA_VISTA);
+
+  const laPrenda = prenda === OTRA ? prendaOtra.trim() : prenda;
+  const laMarca = marca === OTRA ? marcaOtra.trim() : marca;
+  const n = Number(cantidad);
+  const valida = Number.isInteger(n) && n > 0 && n <= 99_999;
+  const paso = (d: number) => setCantidad(String(Math.max(1, (Number.isInteger(n) ? n : 0) + d)));
+  const verbo = sentido === 'ENTRADA' ? 'entrada' : 'salida';
+
+  const apuntar = async (e: FormEvent) => {
+    e.preventDefault();
+    setHecho('');
+    if (!laPrenda) return setError('Elige qué prenda es.');
+    if (!valida) return setError('Piezas: un número entero mayor a cero.');
+    setEnviando(true);
+    setError('');
+    try {
+      const a = await api.apuntarLibreta(clave, {
+        branch_id: sucursal.id, sentido, prenda: laPrenda, marca: laMarca || undefined, cantidad: n,
+        persona: persona.trim() || undefined, nota: nota.trim() || undefined,
+      });
+      setHecho(`Apuntado: ${a.sentido === 'ENTRADA' ? 'entraron' : 'salieron'} ${a.cantidad} ${a.prenda}${a.marca ? ` ${a.marca}` : ''}.`);
+      // Se queda el sentido y la persona: suele venir más de un renglón de la misma entrega.
+      setPrenda('');
+      setPrendaOtra('');
+      setMarca('');
+      setMarcaOtra('');
+      setCantidad('1');
+      setNota('');
+      setClave(crypto.randomUUID());
+      onApuntado();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <Card title="Libreta de bodega" right={<span className="muted">{dia ? fechaLarga(dia.hoy) : ''}</span>}>
+      <form className="lib-form" onSubmit={apuntar}>
+        <div className="lib-sentido" role="group" aria-label="Entrada o salida">
+          <button type="button" className={`lib-entrada${sentido === 'ENTRADA' ? ' on' : ''}`} aria-pressed={sentido === 'ENTRADA'} onClick={() => setSentido('ENTRADA')}>Entrada</button>
+          <button type="button" className={`lib-salida${sentido === 'SALIDA' ? ' on' : ''}`} aria-pressed={sentido === 'SALIDA'} onClick={() => setSentido('SALIDA')}>Salida</button>
+        </div>
+
+        <fieldset className="lib-campo">
+          <legend>¿Qué es?</legend>
+          <div className="chips">
+            {prendas.map((p) => (
+              <button type="button" key={p} className={`chip${prenda === p ? ' on' : ''}`} aria-pressed={prenda === p} onClick={() => setPrenda(prenda === p ? '' : p)}>{p}</button>
+            ))}
+            <button type="button" className={`chip${prenda === OTRA ? ' on' : ''}`} aria-pressed={prenda === OTRA} onClick={() => setPrenda(prenda === OTRA ? '' : OTRA)}>Otra…</button>
+          </div>
+          {prenda === OTRA && (
+            <input value={prendaOtra} onChange={(e) => setPrendaOtra(e.target.value)} maxLength={60} placeholder="Escribe la prenda: chaleco, bufanda…" aria-label="Otra prenda" autoFocus />
+          )}
+        </fieldset>
+
+        <fieldset className="lib-campo">
+          <legend>Marca <span className="muted">(opcional)</span></legend>
+          <div className="chips">
+            {aLaVista.map((m) => (
+              <button type="button" key={m} className={`chip${marca === m ? ' on' : ''}`} aria-pressed={marca === m} onClick={() => setMarca(marca === m ? '' : m)}>{m}</button>
+            ))}
+            <button type="button" className={`chip${marca === OTRA ? ' on' : ''}`} aria-pressed={marca === OTRA} onClick={() => setMarca(marca === OTRA ? '' : OTRA)}>Otra…</button>
+          </div>
+          {marca === OTRA && (
+            <>
+              <input value={marcaOtra} onChange={(e) => setMarcaOtra(e.target.value)} maxLength={80} list="lib-marcas" autoComplete="off" placeholder="Escribe la marca" aria-label="Otra marca" autoFocus />
+              <datalist id="lib-marcas">{marcas.map((m) => <option key={m} value={m} />)}</datalist>
+            </>
+          )}
+        </fieldset>
+
+        <fieldset className="lib-campo">
+          <legend>¿Cuántas piezas?</legend>
+          <div className="lib-paso">
+            <button type="button" className="btn" onClick={() => paso(-1)} aria-label="Una menos">−</button>
+            <input inputMode="numeric" value={cantidad} onChange={(e) => setCantidad(e.target.value.replace(/\D/g, ''))} onFocus={(e) => e.target.select()} aria-label="Piezas" />
+            <button type="button" className="btn" onClick={() => paso(1)} aria-label="Una más">+</button>
+            <button type="button" className="btn ghost" onClick={() => paso(10)}>+10</button>
+          </div>
+        </fieldset>
+
+        <div className="form-grid">
+          <label className="field">
+            <span>{sentido === 'ENTRADA' ? 'Quién entrega' : 'Quién se lo lleva'} (opcional)</span>
+            <input value={persona} onChange={(e) => setPersona(e.target.value)} maxLength={120} list="lib-personas" autoComplete="off" placeholder="Proveedor, tienda o persona" />
+            <datalist id="lib-personas">{(dia?.personas ?? []).map((p) => <option key={p} value={p} />)}</datalist>
+          </label>
+          <label className="field">
+            <span>Nota (opcional)</span>
+            <input value={nota} onChange={(e) => setNota(e.target.value)} maxLength={200} placeholder="Color, tallas, para qué tienda…" />
+          </label>
+        </div>
+
+        <div className="form-row">
+          <button className="btn primary grande" disabled={enviando}>
+            {enviando ? 'Apuntando…' : laPrenda && valida ? `Apuntar ${verbo} de ${n} ${laPrenda}${laMarca ? ` ${laMarca}` : ''}` : `Apuntar ${verbo}`}
+          </button>
+          {error && <p className="err" role="alert">{error}</p>}
+          {hecho && !error && <p className="ok" role="status">{hecho}</p>}
+        </div>
+        <p className="muted note">La libreta solo lleva el registro: no cambia la existencia en Atlas ONE. Para eso está la tarjeta con producto.</p>
+      </form>
+    </Card>
+  );
+}
