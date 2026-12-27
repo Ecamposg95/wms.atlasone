@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { BotonCamara } from './camara';
 import { api, type DiaBitacora, type DocumentoBitacora, type LineaBitacora, type Persona, type Sucursal, type Ubicacion, type Variante } from '../api/wms';
 import { Card, Pill } from '../components/ui';
+import { Libreta } from './libreta';
 import { useSesion } from './sesion';
 
 /*
@@ -26,7 +27,30 @@ const TIPOS_SALIDA = [
 ] as const;
 type Lado = 'entradas' | 'salidas';
 
+const K_MODO = 'wms_bitacora_modo';
+
+/** Dos maneras de llevar la bitácora: la libreta (apuntes gruesos) o la tarjeta con producto exacto. */
 export function Bitacora({ sucursal }: { sucursal: Sucursal }) {
+  const [modo, setModo] = useState<'libreta' | 'tarjeta'>(() => (localStorage.getItem(K_MODO) === 'tarjeta' ? 'tarjeta' : 'libreta'));
+  const elegir = (m: 'libreta' | 'tarjeta') => {
+    localStorage.setItem(K_MODO, m);
+    setModo(m);
+  };
+  return (
+    <>
+      <div className="form-row bit-modo">
+        <div className="seg" role="group" aria-label="Manera de registrar">
+          <button className={modo === 'libreta' ? 'on' : ''} aria-pressed={modo === 'libreta'} onClick={() => elegir('libreta')}>Libreta</button>
+          <button className={modo === 'tarjeta' ? 'on' : ''} aria-pressed={modo === 'tarjeta'} onClick={() => elegir('tarjeta')}>Tarjeta con producto</button>
+        </div>
+        <span className="muted">{modo === 'libreta' ? 'Prenda, marca y piezas. Solo registro.' : 'Producto exacto. Mueve la existencia en Atlas ONE.'}</span>
+      </div>
+      {modo === 'libreta' ? <Libreta sucursal={sucursal} /> : <Tarjetas sucursal={sucursal} />}
+    </>
+  );
+}
+
+function Tarjetas({ sucursal }: { sucursal: Sucursal }) {
   const { sesion } = useSesion();
   const [fecha, setFecha] = useState<string | undefined>(undefined);
   const [dia, setDia] = useState<Awaited<ReturnType<typeof api.bitacora>> | null>(null);

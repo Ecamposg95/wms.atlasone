@@ -525,3 +525,37 @@ table.pl-frente td { padding: 0; border: 0; }
 .pl-medidas { margin-top: 10px; align-items: end; }
 .pl-medidas .field { flex: 0 1 96px; }
 .pl-herramientas { width: fit-content; border-radius: 20px; }
+
+/* ── Libreta de bodega ─────────────────────────────────────────────────── */
+.bit-modo { margin-bottom: 16px; }
+.lib-form { display: flex; flex-direction: column; gap: 18px; }
+.lib-sentido { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lib-sentido button { min-height: 56px; border-radius: 14px; border: 1px solid var(--dax-rule); background: var(--dax-surface); font-size: 18px; font-weight: 400; color: var(--dax-muted); cursor: pointer; }
+.lib-sentido button.lib-entrada.on { background: var(--dax-ember-wash); border-color: var(--dax-ember-text); color: var(--dax-ember-text); }
+.lib-sentido button.lib-salida.on { background: var(--dax-indigo-wash); border-color: var(--dax-indigo); color: var(--dax-indigo); }
+.lib-campo { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.lib-campo legend { padding: 0; margin-bottom: 8px; font-size: 13px; color: var(--dax-muted); }
+.lib-campo > input { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid rgb(var(--dax-ink-rgb) / 0.2); background: var(--dax-surface); width: 100%; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid rgb(var(--dax-ink-rgb) / 0.2); background: var(--dax-surface); cursor: pointer; }
+.chip:hover { border-color: var(--dax-ink); }
+.chip.on { background: var(--dax-ink); border-color: var(--dax-ink); color: var(--dax-on-ink); }
+.lib-paso { display: flex; align-items: center; gap: 8px; }
+.lib-paso .btn { min-height: 48px; min-width: 48px; font-size: 20px; }
+.lib-paso .btn.ghost { font-size: 15px; }
+.lib-paso input { width: 96px; min-height: 48px; text-align: center; font-family: var(--dax-mono); font-size: 22px; border-radius: 10px; border: 1px solid rgb(var(--dax-ink-rgb) / 0.2); background: var(--dax-surface); }
+.lib-totales { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.lib-total { margin: 0; padding: 12px 14px; border-radius: 14px; display: flex; justify-content: space-between; align-items: baseline; }
+.lib-total b { font-size: 28px; font-weight: 300; }
+.lib-total.lib-entrada { background: var(--dax-ember-wash); }
+.lib-total.lib-salida { background: var(--dax-indigo-wash); }
+.lib-total.lib-entrada .eyebrow, .lib-signo.lib-entrada { color: var(--dax-ember-text); }
+.lib-total.lib-salida .eyebrow, .lib-signo.lib-salida { color: var(--dax-indigo); }
+table.lib-tabla { width: 100%; min-width: 0; margin-bottom: 14px; }
+.lib-apuntes { list-style: none; margin: 0; padding: 0; }
+.lib-apunte { display: grid; grid-template-columns: 52px 48px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--dax-rule); }
+.lib-signo { font-family: var(--dax-mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.lib-cantidad { font-size: 20px; font-weight: 400; text-align: right; }
+.lib-que { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lib-que .muted { font-size: 13px; overflow-wrap: anywhere; }
+.lib-apunte.anulado .lib-prenda, .lib-apunte.anulado .lib-cantidad { text-decoration: line-through; color: var(--dax-muted); }
