@@ -43,7 +43,7 @@ export function Bitacora({ sucursal }: { sucursal: Sucursal }) {
           <button className={modo === 'libreta' ? 'on' : ''} aria-pressed={modo === 'libreta'} onClick={() => elegir('libreta')}>Libreta</button>
           <button className={modo === 'tarjeta' ? 'on' : ''} aria-pressed={modo === 'tarjeta'} onClick={() => elegir('tarjeta')}>Tarjeta con producto</button>
         </div>
-        <span className="muted">{modo === 'libreta' ? 'Prenda, marca y piezas. Solo registro.' : 'Producto exacto. Mueve la existencia en Atlas ONE.'}</span>
+        <span className="muted">{modo === 'libreta' ? 'Qué es, marca y piezas, escrito con libertad. Solo registro.' : 'Producto exacto. Mueve la existencia en Atlas ONE.'}</span>
       </div>
       {modo === 'libreta' ? <Libreta sucursal={sucursal} /> : <Tarjetas sucursal={sucursal} />}
     </>

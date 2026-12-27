@@ -48,7 +48,17 @@ describe('libreta de bodega', () => {
     const { body } = await api('GET', '/libreta?branch_id=10');
     expect(body.apuntes.map((a: any) => [a.prenda, a.marca])).toEqual([['Chaleco', 'Nike'], ['Tenis', 'Nike']]);
     expect(body.prendas.at(-1)).toBe('Chaleco');
+    expect(body.frecuentes).toEqual(['Chaleco', 'Tenis']);
     expect(body.marcas).toEqual(['Nike']);
+  });
+
+  it('acepta una descripción libre y la ofrece primero la más usada', async () => {
+    await apunte({ prenda: 'tenis air force blancos', cantidad: 6 });
+    await apunte({ prenda: 'Tenis Air Force blancos', sentido: 'SALIDA', cantidad: 2 });
+    await apunte({ prenda: 'Sudadera con gorro gris' });
+    const { body } = await api('GET', '/libreta?branch_id=10');
+    expect(body.frecuentes).toEqual(['Tenis air force blancos', 'Sudadera con gorro gris']);
+    expect(body.resumen).toContainEqual({ prenda: 'Tenis air force blancos', entradas: 6, salidas: 2 });
   });
 
   it('no duplica si se reenvía con la misma clave', async () => {
