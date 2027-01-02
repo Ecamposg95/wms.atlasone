@@ -55,7 +55,7 @@ export function Tarjetas({ sucursal, fecha, recarga }: { sucursal: Sucursal; fec
                   <th>Folio</th>
                   <th>Persona</th>
                   <th>Producto</th>
-                  <th className="r">Pares</th>
+                  <th className="r">Piezas</th>
                   <th>Capturó</th>
                   <th />
                 </tr>
@@ -132,7 +132,7 @@ export function NotaPersonal({ dia, onActualizado }: { dia: DiaBitacora; onActua
 }
 
 export function Resultado({ d }: { d: DocumentoBitacora }) {
-  const que = `${d.lado === 'ENTRADA' ? 'Entrada' : 'Salida'} ${d.folio} de ${d.persona} (${num(d.piezas)} pares)`;
+  const que = `${d.lado === 'ENTRADA' ? 'Entrada' : 'Salida'} ${d.folio} de ${d.persona} (${num(d.piezas)} ${d.piezas === 1 ? 'pieza' : 'piezas'})`;
   if (d.estado === 'APLICADA')
     return <p className="ok" role="status">{que}: aplicada en Atlas ONE como {d.atlas_folio}.{d.error ? ` ${d.error}` : ''}</p>;
   if (d.estado === 'POR_AUTORIZAR')
